@@ -5,7 +5,7 @@ engagement for **Innoviz Crown**, a real VR entertainment venue in Australia
 (Instagram [@thrillmates](https://instagram.com/thrillmates)). It drafts
 replies to customer DMs and comments for human review, checks availability
 and creates bookings against the venue database, generates on-brand images
-and video scripts, and schedules social posts — with every publish gated
+and video scripts, and schedules social posts - with every publish gated
 behind explicit owner approval. Outbound sends are simulated by default:
 DM replies and TikTok posts always are, and Instagram publishing only goes
 live once `IG_USER_ID`/`IG_ACCESS_TOKEN` are configured. It was built by a
