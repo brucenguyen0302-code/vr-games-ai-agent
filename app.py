@@ -364,14 +364,22 @@ def refresh_dm_drafts() -> list[list]:
     from mcp_server import server
 
     return [
-        [d["id"], d["customer_handle"] or "", d["customer_message"] or "", d["message_text"]]
+        [d["id"], d["customer_handle"] or "", d["message_text"], d["customer_message"] or ""]
         for d in server.owner_list_dm_drafts()
     ]
 
 
+def on_dm_row_select(evt: gr.SelectData) -> int | None:
+    """Clicking a draft row fills in its ID, so the owner doesn't retype it."""
+    row = evt.row_value
+    if evt.index is None or not row:
+        return None
+    return int(row[0])
+
+
 def send_dm_action(draft_id: float | None) -> str:
     if not draft_id:
-        return "⚠️ Enter a draft ID first."
+        return "⚠️ Click a draft row or enter its ID first."
     from mcp_server import server
 
     result = server.owner_send_dm_draft(int(draft_id))
@@ -382,7 +390,7 @@ def send_dm_action(draft_id: float | None) -> str:
 
 def discard_dm_action(draft_id: float | None) -> str:
     if not draft_id:
-        return "⚠️ Enter a draft ID first."
+        return "⚠️ Click a draft row or enter its ID first."
     from mcp_server import server
 
     result = server.owner_discard_dm_draft(int(draft_id))
@@ -562,19 +570,23 @@ def build_demo() -> gr.Blocks:
             )
             dm_refresh_btn = gr.Button("🔄 Refresh DM drafts")
             dm_table = gr.Dataframe(
-                headers=["Draft ID", "Customer", "Customer message", "Drafted reply"],
+                # The reply the owner is about to send comes first, so it is
+                # on screen without scrolling sideways.
+                headers=["Draft ID", "Customer", "Drafted reply", "Customer message"],
                 datatype=["number", "str", "str", "str"],
+                column_widths=["8%", "14%", "48%", "30%"],  # fixed shares so long text wraps
                 interactive=False,
                 wrap=True,
                 label="Pending DM replies",
             )
-            dm_id = gr.Number(label="Draft ID", precision=0)
+            dm_id = gr.Number(label="Draft ID (click a row, or type it)", precision=0)
             with gr.Row():
                 dm_send_btn = gr.Button("📨 Send reply", variant="primary")
                 dm_discard_btn = gr.Button("🗑️ Discard", variant="stop")
             dm_status = gr.Markdown("")
 
             dm_refresh_btn.click(refresh_dm_drafts, outputs=[dm_table])
+            dm_table.select(on_dm_row_select, outputs=[dm_id])
             demo.load(refresh_dm_drafts, outputs=[dm_table])
             dm_send_btn.click(send_dm_action, inputs=[dm_id], outputs=[dm_status]).then(
                 refresh_dm_drafts, outputs=[dm_table]

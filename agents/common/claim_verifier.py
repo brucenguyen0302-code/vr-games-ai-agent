@@ -52,9 +52,9 @@ def _past_claim(verb: str) -> re.Pattern:
 # bare counterparts so "I've escalated" is claimed by the personal pattern
 # and the bare "escalated" pattern doesn't also fire on the same span.
 _CLAIM_PATTERNS: list[tuple[re.Pattern, str, str, bool]] = [
-    (re.compile(rf"\bi(?:{_APOS_VE}| have) flagged\b", re.IGNORECASE), "flag_for_owner_review", "I have flagged", True),
-    (re.compile(rf"\bi(?:{_APOS_VE}| have) escalated\b", re.IGNORECASE), "flag_for_owner_review", "I have escalated", True),
-    (re.compile(rf"\bi(?:{_APOS_VE}| have) logged\b", re.IGNORECASE), "log_customer_interaction", "I have logged", True),
+    (re.compile(rf"\bi(?:{_APOS_VE}| have) (?:(?:also|already) )?flagged\b", re.IGNORECASE), "flag_for_owner_review", "I have flagged", True),
+    (re.compile(rf"\bi(?:{_APOS_VE}| have) (?:(?:also|already) )?escalated\b", re.IGNORECASE), "flag_for_owner_review", "I have escalated", True),
+    (re.compile(rf"\bi(?:{_APOS_VE}| have) (?:(?:also|already) )?logged\b", re.IGNORECASE), "log_customer_interaction", "I have logged", True),
     # Agents can only draft DM replies; sending is owner_send_dm_draft, which
     # no agent can call. So "I've replied/sent" is never backed by a tool call.
     (re.compile(rf"\bi(?:{_APOS_VE}| have) (?:already )?replied\b", re.IGNORECASE), "owner_send_dm_draft", "I have replied", True),
