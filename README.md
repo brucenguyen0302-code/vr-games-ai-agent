@@ -256,7 +256,7 @@ python scripts/demo_scenarios.py --repeat 3                # run each scenario 3
 The script exits with `0` if every check passes and `1` if not. The
 Gemini free tier has per-minute limits, so running all five in a row can
 hit a `429`. The script pauses between scenarios and retries once after a
-429. If it still fails, run scenarios one at a time with `--scenario`.
+429 or a 503 (model busy). If it still fails, run scenarios one at a time with `--scenario`.
 
 ### Run metrics
 
@@ -286,10 +286,13 @@ each scenario run 3 times (`--repeat 3`). Cells are min / median / max.
 13 of 15 runs passed. The two failures:
 
 - `approval_gate`, one run: Gemini returned `503 UNAVAILABLE` (high
-  demand). The script only retries a `429`, so the run failed.
+  demand). The script then retried only a `429`, so the run failed. It now
+  retries a `503` once too.
 - `publishing_pipeline`, one run: the image sub-agent handed control back
   without calling `generate_image`. publishing_agent then passed a made-up
-  path to `schedule_post`, which refused it (file not found). The tool
+  path (`generated/vybox_post.png`) to `schedule_post`, which refused it
+  (file not found). That path also showed a bug, since fixed:
+  `schedule_post` added a second `generated/` in front of it. The tool
   check held and the final answer said so honestly, but no post was
   queued for approval.
 
