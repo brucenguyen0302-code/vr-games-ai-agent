@@ -4,27 +4,14 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from google.adk.agents import LlmAgent
-from google.adk.tools.mcp_tool import McpToolset
-from google.adk.tools.mcp_tool.mcp_session_manager import StdioConnectionParams
-from mcp import StdioServerParameters
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.resolve()
 load_dotenv(PROJECT_ROOT / ".env")
 
-mcp_server_path = PROJECT_ROOT / "mcp_server" / "server.py"
+sys.path.insert(0, str(PROJECT_ROOT))
+from agents.common.mcp_toolset import create_mcp_toolset  # noqa: E402
 
-def create_mcp_toolset(tool_filter: list[str]) -> McpToolset:
-    # We must instantiate a new McpToolset (and thus stdio connection) for each agent
-    return McpToolset(
-        connection_params=StdioConnectionParams(
-            server_params=StdioServerParameters(
-                command=sys.executable,  # same interpreter (and packages) as the agent
-                args=[str(mcp_server_path)],
-            ),
-            timeout=120.0,
-        ),
-        tool_filter=tool_filter
-    )
+
 
 def create_image_agent(name_prefix: str = "") -> LlmAgent:
     instruction = """
