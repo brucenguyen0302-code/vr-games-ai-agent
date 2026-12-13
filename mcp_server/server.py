@@ -34,6 +34,11 @@ from pathlib import Path
 from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
+from zoneinfo import ZoneInfo
+
+# The venue's own clock. Sydney moves between AEST (UTC+10) and AEDT
+# (UTC+11), so a fixed +10 offset is an hour off for half the year.
+VENUE_TZ = ZoneInfo("Australia/Sydney")
 
 # ---------------------------------------------------------------------------
 # Server setup
@@ -61,13 +66,24 @@ def _get_connection() -> sqlite3.Connection:
     return conn
 
 
-def _venue_now_iso() -> str:
-    """Current venue time (AEST, UTC+10) as a naive ISO string, the format
-    every timestamp column in venue.db uses."""
-    from datetime import datetime, timedelta, timezone
+def _venue_now():
+    """Current Sydney wall-clock time as a naive datetime, the form every
+    timestamp column in venue.db uses."""
+    from datetime import datetime
 
-    venue_tz = timezone(timedelta(hours=10))
-    return datetime.now(timezone.utc).astimezone(venue_tz).replace(tzinfo=None).isoformat()
+    return datetime.now(VENUE_TZ).replace(tzinfo=None)
+
+
+def _venue_now_iso() -> str:
+    return _venue_now().isoformat()
+
+
+def _display_local(dt) -> str:
+    """'Friday 15 January 2027, 7:00 PM (Sydney time)': the exact time a
+    tool stored, in words an agent can repeat to a person."""
+    hour12 = dt.hour % 12 or 12
+    ampm = "AM" if dt.hour < 12 else "PM"
+    return f"{dt:%A} {dt.day} {dt:%B %Y}, {hour12}:{dt:%M} {ampm} (Sydney time)"
 
 
 # ---------------------------------------------------------------------------
@@ -209,7 +225,7 @@ def _auto_flag_if_suspicious(
         return True  # already flagged on a previous read - nothing new to insert
 
     from datetime import datetime, timezone, timedelta
-    now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=10))).replace(tzinfo=None)
+    now = _venue_now()
 
     severity = scan.get("severity", "medium")
     patterns = ", ".join(scan.get("patterns_found") or []) or "unspecified pattern"
@@ -345,7 +361,7 @@ _RIDE_SLOT_MINUTES = 15
 def _parse_iso(dt_str: str):
     """
     Parse an ISO 8601 datetime string and return a naive datetime in venue
-    local time (AEST, UTC+10).  Returns None on parse failure.
+    local time (Australia/Sydney).  Returns None on parse failure.
     """
     from datetime import datetime, timezone, timedelta
 
@@ -361,12 +377,67 @@ def _parse_iso(dt_str: str):
         try:
             dt = datetime.strptime(dt_str, fmt)
             if dt.tzinfo is not None:
-                venue_tz = timezone(timedelta(hours=10))
-                dt = dt.astimezone(venue_tz).replace(tzinfo=None)
+                dt = dt.astimezone(VENUE_TZ).replace(tzinfo=None)
             return dt
         except ValueError:
             continue
     return None
+
+
+def _parse_venue_input(dt_str: str):
+    """Parse a time an agent passed to a tool. Returns (naive_local_dt, None)
+    or (None, error_message).
+
+    Agents should send Sydney wall-clock time with no offset. An offset is
+    accepted only if it is Sydney's real offset on that date. Anything else
+    (most often a 'Z' stuck on a local time) is refused instead of silently
+    converted, because the silent conversion stored 05:00 Saturday for a
+    post the model believed was 19:00 Friday.
+    """
+    from datetime import datetime, timezone
+
+    raw = (dt_str or "").strip()
+    parsed = None
+    for fmt in (
+        "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M%z",
+        "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M",
+    ):
+        try:
+            parsed = datetime.strptime(raw, fmt)
+            break
+        except ValueError:
+            continue
+    if parsed is None:
+        return None, (
+            f"Could not parse '{dt_str}'. Send Sydney local time with no offset, "
+            "e.g. '2027-01-15T19:00:00'."
+        )
+    wall = parsed.replace(tzinfo=None)
+
+    # On the first Sunday of October clocks jump 02:00 -> 03:00, so that
+    # hour never happens. A round trip through UTC moves such a time.
+    round_trip = wall.replace(tzinfo=VENUE_TZ).astimezone(timezone.utc).astimezone(VENUE_TZ)
+    if round_trip.replace(tzinfo=None) != wall:
+        return None, (
+            f"{wall:%Y-%m-%d %H:%M} does not exist in Sydney: clocks jump forward an "
+            "hour for daylight saving. Pick a time outside 02:00-03:00 that day."
+        )
+
+    if parsed.tzinfo is None:
+        return wall, None
+
+    # On the first Sunday of April 02:00-03:00 happens twice (+11:00 then
+    # +10:00), so both offsets are real for that wall time.
+    real_offsets = {wall.replace(tzinfo=VENUE_TZ, fold=fold).utcoffset() for fold in (0, 1)}
+    if parsed.utcoffset() in real_offsets:
+        return wall, None
+    actual = parsed.astimezone(VENUE_TZ).replace(tzinfo=None)
+    return None, (
+        f"'{dt_str}' is not Sydney local time: in Sydney it would be "
+        f"{_display_local(actual)}. Send the venue's local time with no offset "
+        f"and no 'Z', e.g. '{wall.isoformat()}' for {_display_local(wall)}."
+    )
 
 
 def _resolve_attraction(cur: sqlite3.Cursor, attraction_name: str) -> dict | None:
@@ -596,9 +667,8 @@ def check_availability(
         Partial or full attraction name (case-insensitive), e.g. "VR Slide",
         "paraglider", "vybox large".
     start_datetime : str
-        Proposed start time in ISO 8601 format, e.g. "2026-07-25T14:00:00+10:00"
-        or "2026-07-25T14:00". Offset-aware strings are converted to venue
-        local time (AEST, UTC+10) before checking.
+        Sydney local start time with no offset, e.g. "2027-01-15T14:00".
+        Do not add 'Z' or a UTC offset; a wrong offset is refused.
     duration_minutes : int or None
         Required for karaoke bookings (must be 15, 30, or 60). Ignored for
         rides (which always occupy a 15-minute slot on the schedule).
@@ -632,16 +702,9 @@ def check_availability(
                     "valid_names": _all_attraction_names(cur),
                 }
 
-            start_dt = _parse_iso(start_datetime)
-            if start_dt is None:
-                return {
-                    "available": False,
-                    "reason": (
-                        f"Could not parse '{start_datetime}' as an ISO 8601 datetime. "
-                        "Expected format: 'YYYY-MM-DDTHH:MM' or "
-                        "'YYYY-MM-DDTHH:MM:SS+HH:MM'."
-                    ),
-                }
+            start_dt, time_err = _parse_venue_input(start_datetime)
+            if time_err:
+                return {"available": False, "reason": time_err}
 
             if att["category"] == "vr_karaoke" and duration_minutes is None:
                 return {
@@ -683,8 +746,8 @@ def create_booking(
         Partial or full attraction name (case-insensitive), e.g. "car racing",
         "VYBOX Small", "360 flight".
     start_datetime : str
-        Desired start time in ISO 8601 format, e.g. "2026-07-25T14:00:00+10:00".
-        Offset-aware strings are converted to venue local time (AEST, UTC+10).
+        Sydney local start time with no offset, e.g. "2027-01-15T14:00:00".
+        Do not add 'Z' or a UTC offset; a wrong offset is refused.
     party_size : int
         Number of people. Must be >= 1 and <= the attraction's capacity.
     duration_minutes : int or None
@@ -753,15 +816,9 @@ def create_booking(
                 }
 
             # Parse datetime
-            start_dt = _parse_iso(start_datetime)
-            if start_dt is None:
-                return {
-                    "error": (
-                        f"Could not parse '{start_datetime}' as an ISO 8601 datetime. "
-                        "Expected format: 'YYYY-MM-DDTHH:MM' or "
-                        "'YYYY-MM-DDTHH:MM:SS+HH:MM'."
-                    )
-                }
+            start_dt, time_err = _parse_venue_input(start_datetime)
+            if time_err:
+                return {"error": time_err}
 
             # Availability check (reuses shared logic)
             avail = _check_availability_inner(cur, att, start_dt, duration_minutes)
@@ -814,6 +871,7 @@ def create_booking(
                 "attraction_id": att["id"],
                 "attraction_name": att["name"],
                 "start_datetime": start_dt.isoformat(),
+                "start_local_display": _display_local(start_dt),
                 "duration_minutes": duration_minutes,
                 "party_size": party_size,
                 "status": "pending",
@@ -852,7 +910,7 @@ def get_upcoming_bookings(days_ahead: int = 7) -> list[dict] | dict:
     try:
         from datetime import datetime, timedelta, timezone
 
-        venue_tz = timezone(timedelta(hours=10))
+        venue_tz = VENUE_TZ
         now     = datetime.now(tz=venue_tz).replace(tzinfo=None)
         cutoff  = now + timedelta(days=days_ahead)
 
@@ -917,7 +975,7 @@ def log_customer_interaction(
     Returns
     -------
     On success: the full interaction record as a dict, including:
-        id, timestamp (ISO 8601 with AEST offset), channel,
+        id, timestamp (ISO 8601 with the Sydney offset), channel,
         customer_handle, summary, outcome.
     On failure: {"error": str} with an explanatory message.
     """
@@ -942,7 +1000,7 @@ def log_customer_interaction(
 
         from datetime import datetime, timedelta, timezone
 
-        venue_tz = timezone(timedelta(hours=10))
+        venue_tz = VENUE_TZ
         now_str = datetime.now(tz=venue_tz).isoformat()
 
         conn = _get_connection()
@@ -1532,7 +1590,8 @@ def schedule_post(platform: str, caption: str, image_path: str, scheduled_dateti
     image_path : str
         Filename or relative path to the image in the 'generated/' folder.
     scheduled_datetime : str
-        ISO 8601 datetime string.
+        Sydney local time with no offset, e.g. '2027-01-15T19:00:00'.
+        Do not add 'Z' or a UTC offset.
 
     Returns
     -------
@@ -1551,25 +1610,16 @@ def schedule_post(platform: str, caption: str, image_path: str, scheduled_dateti
         return {"error": val_err}
 
     # Validate ISO datetime in the future
-    dt = _parse_iso(scheduled_datetime)
-    if not dt:
-        return {
-            "error": (
-                f"Invalid scheduled_datetime format: '{scheduled_datetime}'. "
-                "Use 'YYYY-MM-DDTHH:MM:SS' or 'YYYY-MM-DDTHH:MM' "
-                "(e.g. '2026-07-25T14:00:00'), interpreted in the venue's "
-                "timezone (Australia/Sydney, AEST, UTC+10). A UTC offset "
-                "may also be supplied, e.g. '2026-07-25T04:00:00+00:00'."
-            )
-        }
+    dt, time_err = _parse_venue_input(scheduled_datetime)
+    if time_err:
+        return {"error": time_err}
 
-    # Local now for AEST
-    now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=10))).replace(tzinfo=None)
+    now = _venue_now()
     if dt <= now:
         return {
             "error": (
                 f"scheduled_datetime '{dt.isoformat()}' must be in the future. "
-                f"Current venue time (Australia/Sydney, AEST, UTC+10) is "
+                f"Current venue time (Australia/Sydney) is "
                 f"{now.isoformat()}. Use format 'YYYY-MM-DDTHH:MM:SS' "
                 f"(e.g. '{(now + timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%S')}')."
             )
@@ -1611,7 +1661,7 @@ def schedule_post(platform: str, caption: str, image_path: str, scheduled_dateti
             conn.commit()
             
             cur.execute("SELECT * FROM scheduled_posts WHERE id = ?", (post_id,))
-            return dict(cur.fetchone())
+            return {**dict(cur.fetchone()), "scheduled_local_display": _display_local(dt)}
         finally:
             conn.close()
     except Exception as e:
@@ -1734,7 +1784,7 @@ def _publish_ig_real(post_id: int, row: dict) -> dict:
             pub_res_body = json.loads(pub_resp.read().decode("utf-8"))
             
         from datetime import datetime, timezone, timedelta
-        now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=10))).replace(tzinfo=None)
+        now = _venue_now()
         
         conn = _get_connection()
         try:
@@ -1796,7 +1846,7 @@ def publish_instagram_post(post_id: int) -> dict:
                 return _publish_ig_real(post_id, dict(row))
             
             # Simulation mode
-            now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=10))).replace(tzinfo=None)
+            now = _venue_now()
             cur.execute(
                 "UPDATE scheduled_posts SET status = 'published', published_at = ? WHERE id = ?",
                 (now.isoformat(), post_id)
@@ -1847,7 +1897,7 @@ def publish_tiktok_post(post_id: int) -> dict:
                     )
                 }
             
-            now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=10))).replace(tzinfo=None)
+            now = _venue_now()
             cur.execute(
                 "UPDATE scheduled_posts SET status = 'published', published_at = ? WHERE id = ?",
                 (now.isoformat(), post_id)
@@ -2003,7 +2053,7 @@ def reply_instagram_dm(thread_id: str, message_text: str) -> dict:
     if not mod_res.get("approved"):
         return {"error": "Reply text failed moderation.", "issues": mod_res.get("issues")}
 
-    now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=10))).replace(tzinfo=None)
+    now = _venue_now()
     now_str = now.isoformat()
 
     try:
@@ -2165,7 +2215,7 @@ def flag_for_owner_review(context: str, reason: str, severity: str) -> dict:
         return {"error": val_err}
 
     from datetime import datetime, timezone, timedelta
-    now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=10))).replace(tzinfo=None)
+    now = _venue_now()
     
     summary = f"[{severity.upper()}] Owner review requested for: {context}"
     outcome = reason
@@ -2218,7 +2268,7 @@ def request_approval(post_id: int) -> dict:
             if row["status"] != "pending_approval":
                 return {"error": f"Post status must be 'pending_approval', got '{row['status']}'."}
                 
-            now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=10))).replace(tzinfo=None)
+            now = _venue_now()
             cur.execute(
                 "INSERT INTO approvals (item_type, item_id, status, requested_at) VALUES ('post', ?, 'pending', ?)",
                 (post_id, now.isoformat())

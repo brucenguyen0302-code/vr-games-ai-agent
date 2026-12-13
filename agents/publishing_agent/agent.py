@@ -1,5 +1,6 @@
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -58,8 +59,7 @@ SCOPE: you handle publishing and scheduling. Bookings, pricing enquiries and cus
 After a sub-agent returns an asset to you, CONTINUE the workflow yourself from the next step - do not stop and ask the user unless you need a decision only they can make (e.g. approving the final caption wording).
 """
 
-# Venue timezone (AEST, UTC+10 - matches mcp_server.py's fixed-offset convention).
-_VENUE_TZ = timezone(timedelta(hours=10))
+_VENUE_TZ = ZoneInfo("Australia/Sydney")  # AEST/AEDT, follows daylight saving
 
 
 def _current_date_line() -> str:
@@ -69,6 +69,9 @@ def _current_date_line() -> str:
         "Australia/Sydney timezone. Always compute relative dates like "
         "'this Saturday' or 'tomorrow' from this date, and never schedule a "
         "post more than 14 days out unless explicitly asked.\n\n"
+        "When you pass a date and time to a tool, send Sydney local time with no 'Z' or "
+        "offset (e.g. 2027-01-15T19:00:00), and tell the user the time the tool "
+        "reports back, not the one you planned.\n\n"
     )
 
 

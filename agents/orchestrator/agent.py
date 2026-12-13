@@ -1,5 +1,6 @@
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -39,8 +40,7 @@ If a request spans several specialists (e.g. "make a post about our busiest attr
 Never invent business facts yourself - you have no tools; all facts come from specialists.
 """
 
-# Venue timezone (AEST, UTC+10 - matches mcp_server.py's fixed-offset convention).
-_VENUE_TZ = timezone(timedelta(hours=10))
+_VENUE_TZ = ZoneInfo("Australia/Sydney")  # AEST/AEDT, follows daylight saving
 
 
 def _current_date_line() -> str:
