@@ -36,7 +36,8 @@ logger = logging.getLogger("app")
 
 import os  # noqa: E402  (after load_dotenv, so .env values are visible below)
 
-DB_PATH = PROJECT_ROOT / "data" / "venue.db"
+# VENUE_DB_PATH lets tests (or a deployment) use another database file.
+DB_PATH = Path(os.environ.get("VENUE_DB_PATH") or PROJECT_ROOT / "data" / "venue.db")
 GITHUB_URL = "https://github.com/brucenguyen0302-code/vr-games-ai-agent"
 
 GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY")
@@ -76,6 +77,9 @@ def _ensure_db() -> None:
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
+    # init_db.py has its own DB_PATH (data/venue.db). Point it at ours, or the
+    # seed overwrites data/venue.db instead of creating the file checked above.
+    module.DB_PATH = str(DB_PATH)
     module.main()
 
 
@@ -256,19 +260,35 @@ def _decide_approval(approval_id: int, decision: str, note: str) -> str:
         if not approval:
             return f"⚠️ Pending approval ID {approval_id} not found (already decided?)."
 
+        # The decision only applies to a post still waiting for it. A post
+        # that was cancelled (or otherwise moved on) must not be revived.
+        post_id = approval["item_id"]
+        cur.execute("SELECT status FROM scheduled_posts WHERE id = ?", (post_id,))
+        post = cur.fetchone()
+        if not post or post["status"] != "pending_approval":
+            current = post["status"] if post else "missing"
+            now = datetime.now(timezone.utc).astimezone(_VENUE_TZ).replace(tzinfo=None).isoformat()
+            cur.execute("UPDATE approvals SET status = 'rejected', decided_at = ?, decided_by = 'system', note = 'Post no longer pending approval' WHERE id = ?", (now, approval_id))
+            conn.commit()
+            return f"⚠️ Post {post_id} is '{current}', not 'pending_approval'. Approval {approval_id} closed."
+
         now = datetime.now(timezone.utc).astimezone(_VENUE_TZ).replace(tzinfo=None).isoformat()
         cur.execute(
             "UPDATE approvals SET status = ?, decided_at = ?, decided_by = 'owner', note = ? WHERE id = ?",
             (decision, now, note, approval_id),
         )
 
-        post_id = approval["item_id"]
+        # Cascade to the post, guarded on its status as well.
         if decision == "approved":
-            cur.execute("UPDATE scheduled_posts SET status = 'approved' WHERE id = ?", (post_id,))
+            cur.execute(
+                "UPDATE scheduled_posts SET status = 'approved' WHERE id = ? AND status = 'pending_approval'",
+                (post_id,),
+            )
             msg = f"✅ Approval {approval_id} APPROVED. Post {post_id} is ready to be published."
         else:
             cur.execute(
-                "UPDATE scheduled_posts SET status = 'rejected', rejection_reason = ? WHERE id = ?",
+                "UPDATE scheduled_posts SET status = 'rejected', rejection_reason = ? "
+                "WHERE id = ? AND status = 'pending_approval'",
                 (note, post_id),
             )
             msg = f"❌ Approval {approval_id} REJECTED. Post {post_id} status updated to rejected."
