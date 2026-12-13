@@ -1060,6 +1060,21 @@ def _get_valid_prices(cur: sqlite3.Cursor) -> set[float]:
     return {round(r[0], 2) for r in cur.fetchall()}
 
 
+def _get_bookable_totals(cur: sqlite3.Cursor) -> set[float]:
+    """Every amount create_booking could charge: a per-person price times a
+    party size from 1 up to that attraction's capacity. Includes the
+    per-person prices themselves (party size 1)."""
+    cur.execute(
+        "SELECT p.price_aud, a.capacity FROM pricing p "
+        "JOIN attractions a ON a.id = p.attraction_id"
+    )
+    return {
+        round(price * party_size, 2)
+        for price, capacity in cur.fetchall()
+        for party_size in range(1, (capacity or 1) + 1)
+    }
+
+
 def _sanitize_filename(filename: str) -> str:
     """
     Reject path-traversal sequences; strip any extension; return a safe stem.
@@ -1460,8 +1475,10 @@ def moderate_content(text: str) -> dict:
     2. ALL-CAPS     - flags if >60% of alphabetic characters are uppercase.
     3. Missing tag  - flags if text is longer than 80 characters and does not
                       contain '@thrillmates' (case-insensitive).
-    4. Price check  - flags any dollar amount (e.g. $25) in the text whose
-                      value does not exist in the pricing table.
+    4. Price check  - flags any dollar amount (e.g. $25) in the text that
+                      is neither a per-person price nor a total
+                      create_booking could charge (price x party size, up
+                      to the attraction's capacity), e.g. "$50 for two".
     5. Length       - flags if text exceeds 2200 characters (Instagram limit).
 
     Returns
@@ -1503,21 +1520,25 @@ def moderate_content(text: str) -> dict:
             "Every public post must tag the venue handle."
         )
 
-    # 4. Price accuracy check - any $N or $N.NN in the text must exist in DB
+    # 4. Price accuracy check - any $N or $N.NN in the text must be a price
+    #    from the DB, or a total create_booking could charge for a group.
     price_mentions = re.findall(r"\$(\d+(?:\.\d{1,2})?)", text)
     if price_mentions:
         try:
             conn = _get_connection()
             try:
-                valid_prices = _get_valid_prices(conn.cursor())
+                cur = conn.cursor()
+                unit_prices = _get_valid_prices(cur)
+                bookable = _get_bookable_totals(cur)
             finally:
                 conn.close()
             for p_str in price_mentions:
                 p_val = round(float(p_str), 2)
-                if p_val not in valid_prices:
+                if p_val not in bookable:
                     issues.append(
                         f"${p_str} does not match any price in the pricing table "
-                        f"(valid prices: {sorted(valid_prices)}). "
+                        f"(per-person prices: {sorted(unit_prices)}), nor any total "
+                        "a booking could cost (price x party size, up to capacity). "
                         "Check the amount or use get_pricing() to verify."
                     )
         except Exception as e:
