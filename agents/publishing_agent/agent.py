@@ -1,4 +1,5 @@
 import os
+import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -17,6 +18,9 @@ except ImportError:
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.resolve()
 load_dotenv(PROJECT_ROOT / ".env")
+
+sys.path.insert(0, str(PROJECT_ROOT))
+from agents.common.claim_guard import make_claim_guard  # noqa: E402
 
 mcp_server_path = PROJECT_ROOT / "mcp_server" / "server.py"
 
@@ -87,6 +91,7 @@ def create_publishing_agent() -> LlmAgent:
         model=os.environ.get("AGENT_MODEL", "gemini-3.1-flash-lite"),
         instruction=build_publishing_instruction,
         description="Agent for planning, scheduling, and publishing approved social posts for Innoviz Crown.",
+        after_agent_callback=make_claim_guard(),
         tools=[create_mcp_toolset([
             "get_optimal_posting_time",
             "get_brand_guidelines",
