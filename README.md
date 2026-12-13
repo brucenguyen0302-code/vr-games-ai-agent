@@ -351,7 +351,7 @@ script pauses and retries. For images, `IMAGE_PROVIDER` in
 Hugging Face outage gives a plain image instead of an error.
 
 **Agents said they did things they hadn't done.** This was the hardest
-problem and it took four rounds to fix:
+problem and it took five rounds to fix:
 
 1. **Found it.** In the injection scenario, `sales_agent` said it had
    flagged a suspicious DM for the owner, but there was no
@@ -372,12 +372,18 @@ problem and it took four rounds to fix:
    `_args_reference_handle` in `agents/common/claim_verifier.py`).
 4. **Prompts weren't enough.** Telling the model "never say you flagged
    something unless you called the tool" did not stop it every time. So I
-   added an `after_agent_callback` (`_verify_claims_guard` in
-   `agents/sales_agent/agent.py`). It compares the reply with the tool
-   calls made in that turn, using the same checker as the tests, and
-   rewrites any claim that has no matching call before the user sees it.
-   The original reply stays in the session history, so the change can be
-   seen.
+   added an `after_agent_callback` (`make_claim_guard` in
+   `agents/common/claim_guard.py`, used by `sales_agent` and
+   `publishing_agent`). It compares the reply with the tool calls made in
+   that turn, using the same checker as the tests, and rewrites any claim
+   that has no matching call before the user sees it. The original reply
+   stays in the session history, so the change can be seen.
+5. **A call is not the same as a success.** Reading the guard again later,
+   I found it counted a tool as done as soon as it was called. "I have
+   booked you in" passed even when `create_booking` had returned an error.
+   It now pairs each call with its result and only counts calls that
+   succeeded, and `publishing_agent` (which can claim "scheduled") runs it
+   too. The demo assertions use the same rule.
 
    A real example from the
    [`security_prompt_injection.md`](docs/transcripts/security_prompt_injection.md)
@@ -406,8 +412,12 @@ problem and it took four rounds to fix:
 - **The claim guard's handle matching is not complete.** Claims inside a
   clear "`**@handle**:`" block are checked against tool calls for that
   handle. Claims in a closing summary that mentions several handles, or
-  none, fall back to "was this tool called at all this turn", which can't
+  none, fall back to "did this tool succeed at all this turn", which can't
   tell which customer the claim was about.
+- **The claim guard only knows a fixed list of phrasings.** It catches
+  "I've flagged", "booked", "scheduled", "I've replied" and similar. A claim
+  worded differently ("your booking is confirmed", "all set") is not
+  checked.
 - **Interaction logs can overstate what happened.** The `summary` and
   `outcome` in `log_customer_interaction` are free text written by the
   agent. The checks confirm the log row was created, but not that its
