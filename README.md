@@ -470,6 +470,21 @@ problem and it took five rounds to fix:
    confirm!"* and added: *"(Guard note: 2 claim(s) above weren't backed by
    a completed action yet and were adjusted for accuracy..."*
 
+**The tools wrote to a different database than the owner tab.** 100 unit
+tests and 30 live eval runs passed, and the bug was still there. Clicking
+through the Gradio app with `VENUE_DB_PATH` set to a scratch database, the
+agent said it drafted five DM replies but the owner tab showed none. The
+drafts were in `data/venue.db`. The `mcp` library starts the server
+subprocess with only a short allowlist of env vars (`PATH`, `HOME`, ...),
+so `VENUE_DB_PATH` never reached it. The tests called the tool functions
+directly and the evals used the default path, so neither went through that
+gap. The same gap would have hidden `HF_TOKEN` and the Instagram
+credentials on Hugging Face Spaces, where secrets are env vars, not a
+`.env` file. `agents/common/mcp_toolset.py` now passes the server exactly
+the variables it reads (and not the model API key), a test checks that list
+against the server source, and another starts a real server over stdio and
+checks where its write lands.
+
 ## Known limitations
 
 - **Instagram publishing is simulated unless `IG_USER_ID` and
