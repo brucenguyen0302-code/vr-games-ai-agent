@@ -418,6 +418,14 @@ problem and it took five rounds to fix:
   "I've flagged", "booked", "scheduled", "I've replied" and similar. A claim
   worded differently ("your booking is confirmed", "all set") is not
   checked.
+- **A status line can lean on a read.** "Your post is scheduled" is
+  accepted after a successful `get_scheduled_posts`, because it may only
+  report what the read returned. "I've scheduled" still needs
+  `schedule_post`. The guard does not check that the read actually showed
+  that post.
+- **The guard stays out when a sub-agent answers last.** If
+  `publishing_agent` hands the turn to its image or video agent, its own
+  earlier text is not checked.
 - **Interaction logs can overstate what happened.** The `summary` and
   `outcome` in `log_customer_interaction` are free text written by the
   agent. The checks confirm the log row was created, but not that its

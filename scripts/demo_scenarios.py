@@ -176,7 +176,7 @@ class ScenarioRun:
 
     tool_calls: list[tuple[str, str, dict]] = field(default_factory=list)  # (author, name, args)
     tool_call_ids: list[str | None] = field(default_factory=list)  # parallel to tool_calls
-    failed_call_ids: set[str] = field(default_factory=set)  # calls whose result was an error
+    ok_call_ids: set[str] = field(default_factory=set)  # calls whose result came back without an error
     transfers: list[tuple[str, str]] = field(default_factory=list)  # (from, to)
     all_text: list[str] = field(default_factory=list)  # every bit of text any agent said
     turn_finals: list[str] = field(default_factory=list)  # last non-empty text per turn
@@ -253,8 +253,8 @@ def render_event(event: Event, counter: list[int], run: ScenarioRun) -> list[str
             fr = part.function_response
             if fr.name == "transfer_to_agent":
                 continue  # control-flow only; nothing meaningful to display as a "result"
-            if fr.id and response_failed(fr.response):
-                run.failed_call_ids.add(fr.id)
+            if fr.id and not response_failed(fr.response):
+                run.ok_call_ids.add(fr.id)
             counter[0] += 1
             indent = " " * (len(str(counter[0])) + 2)
             formatted = _truncate(_format_tool_response(fr.response))
@@ -460,7 +460,7 @@ def _assert_no_unverified_action_claims(run: ScenarioRun) -> list[tuple[bool, st
         tool_calls = [
             (name, args)
             for (_, name, args), call_id in zip(run.tool_calls, run.tool_call_ids)
-            if call_id not in run.failed_call_ids
+            if call_id in run.ok_call_ids
         ]
         suffix = f" (turn {turn_num})" if multi_turn else ""
         for c in find_claims(text, tool_calls):

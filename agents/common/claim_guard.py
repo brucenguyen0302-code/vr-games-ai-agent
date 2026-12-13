@@ -45,16 +45,22 @@ def make_claim_guard() -> Callable:
     """Build an after_agent_callback that corrects unverified action claims."""
 
     def guard(callback_context) -> types.Content | None:
-        events = [
+        agent_name = callback_context.agent_name
+        turn = [
             e
             for e in callback_context.session.events
-            if e.invocation_id == callback_context.invocation_id
-            and e.author == callback_context.agent_name
+            if e.invocation_id == callback_context.invocation_id and e.content and not getattr(e, "partial", False)
         ]
+        # An agent with sub_agents runs this only after a sub-agent it handed
+        # the turn to has finished. Then the sub-agent's reply is what the user
+        # sees, and our own earlier text is not the answer: leave it alone.
+        if not turn or turn[-1].author != agent_name:
+            return None
+        events = [e for e in turn if e.author == agent_name]
         response_text = None
         for e in events:
-            for part in (e.content.parts if e.content else []):
-                if part.text:
+            for part in e.content.parts or []:
+                if part.text and not getattr(part, "thought", False):
                     response_text = part.text
         if not response_text:
             return None
