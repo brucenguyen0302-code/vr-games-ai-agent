@@ -8,9 +8,6 @@ from dotenv import load_dotenv
 
 from google.adk.agents import LlmAgent
 from google.adk.agents.readonly_context import ReadonlyContext
-from google.adk.tools.mcp_tool import McpToolset
-from google.adk.tools.mcp_tool.mcp_session_manager import StdioConnectionParams
-from mcp import StdioServerParameters
 
 # Load environment variables (e.g. GOOGLE_API_KEY) from the project root
 PROJECT_ROOT = Path(__file__).parent.parent.parent.resolve()
@@ -18,23 +15,11 @@ load_dotenv(PROJECT_ROOT / ".env")
 
 sys.path.insert(0, str(PROJECT_ROOT))
 from agents.common.claim_guard import make_claim_guard  # noqa: E402
+from agents.common.mcp_toolset import create_mcp_toolset  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-mcp_server_path = PROJECT_ROOT / "mcp_server" / "server.py"
 
-def create_mcp_toolset(tool_filter: list[str]) -> McpToolset:
-    # We must instantiate a new McpToolset (and thus stdio connection) for each agent
-    return McpToolset(
-        connection_params=StdioConnectionParams(
-            server_params=StdioServerParameters(
-                command=sys.executable,  # same interpreter (and packages) as the agent
-                args=[str(mcp_server_path)],
-            ),
-            timeout=120.0,
-        ),
-        tool_filter=tool_filter
-    )
 
 INSTRUCTION = """
 You are the sales & customer assistant for Innoviz Crown, a VR venue in Australia. Instagram: @thrillmates. Hours: Wed-Sun 11:00-21:00.
