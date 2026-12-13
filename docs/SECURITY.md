@@ -184,8 +184,8 @@ externally visible tools: burning through Hugging Face inference quota,
 flooding the owner with DM drafts, or repeatedly publishing to a live
 Instagram/TikTok account.
 
-**Mitigation:** `mcp_server/server.py` adds an in-process, per-tool,
-rolling-hour call counter (`_check_rate_limit`) applied to:
+**Mitigation:** `mcp_server/server.py` adds a per-tool, rolling-hour call
+counter (`_check_rate_limit`) applied to:
 
 | Tool | Default limit | Env override |
 |---|---|---|
@@ -200,11 +200,24 @@ proceeding. The calling agent sees a normal tool-error response and can
 report it to the user rather than the process crashing or silently
 looping.
 
-**Scope note:** this is a per-process, in-memory counter. It resets on
-server restart and does not coordinate across multiple server instances.
-It is a safety net against runaway *agent* behavior, not a substitute for
-provider-side rate limiting (Instagram/TikTok/Hugging Face all enforce
-their own limits independently).
+The calls are logged in the `tool_call_log` table in SQLite, not in the
+server process. This matters because every agent starts its own MCP server
+process: an in-memory counter (the first version) gave each process its
+own budget and reset on every restart. The count and the insert run in one
+`BEGIN IMMEDIATE` transaction, so two processes cannot both take the last
+slot. If the log cannot be read, the call is refused rather than allowed.
+
+Pending DM drafts are also capped: at most 3 per thread
+(`DM_DRAFTS_PENDING_PER_THREAD`) and 50 in total (`DM_DRAFTS_PENDING_MAX`).
+A looping agent cannot fill the owner's queue; the tool tells it to stop
+until the owner sends or discards some.
+
+**Scope note:** the log is shared by processes using the same database
+file, not across machines. It is a safety net against runaway *agent*
+behavior, not a substitute for provider-side rate limiting
+(Instagram/TikTok/Hugging Face all enforce their own limits independently).
+`tests/test_limits.py` checks the cross-process case with a second Python
+process.
 
 ## 7. DM replies need a person to send them
 
