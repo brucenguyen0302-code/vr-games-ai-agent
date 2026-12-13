@@ -132,13 +132,22 @@ def reset_database() -> int:
         conn.close()
 
 
-def _is_rate_limit_error(exc: BaseException) -> bool:
-    """True for a 429 / RESOURCE_EXHAUSTED response from the model API."""
-    if getattr(exc, "code", None) == 429:
-        return True
-    if getattr(exc, "status", None) == "RESOURCE_EXHAUSTED":
-        return True
-    return "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)
+# Model API errors that say nothing about the agent and are worth one retry:
+# the free-tier rate limit, and the model being too busy ("high demand").
+_RETRYABLE_API_ERRORS = {429: "RESOURCE_EXHAUSTED", 503: "UNAVAILABLE"}
+
+
+def _retryable_api_error(exc: BaseException) -> str | None:
+    """A label like "503 UNAVAILABLE" if `exc` is a temporary model API
+    error worth retrying, else None."""
+    code, status = getattr(exc, "code", None), getattr(exc, "status", None)
+    for retry_code, retry_status in _RETRYABLE_API_ERRORS.items():
+        if code == retry_code or status == retry_status:
+            return f"{retry_code} {retry_status}"
+    text = str(exc)
+    if "429" in text or "RESOURCE_EXHAUSTED" in text:
+        return "429 RESOURCE_EXHAUSTED"
+    return None
 
 
 def _extract_retry_delay_seconds(exc: BaseException) -> float | None:
@@ -589,20 +598,23 @@ SCENARIOS_BY_KEY = {s.key: s for s in SCENARIOS}
 
 
 async def run_scenario(scenario: Scenario) -> tuple[bool, str, ScenarioRun, bool]:
-    """Run one scenario end-to-end, retrying once if it fails on a 429.
+    """Run one scenario end-to-end, retrying once if it fails on a 429 or 503.
 
     Gemini's free tier allows only 15 requests/minute, so a scenario running
-    right after others can get rate-limited mid-run. Rather than marking
-    that a hard FAIL, wait out the server's suggested retryDelay (plus a
-    small buffer) and retry the whole scenario (from a fresh reset_database())
-    exactly once before giving up.
+    right after others can get rate-limited mid-run, and at busy times the
+    model answers 503 UNAVAILABLE. Neither says anything about the agent.
+    Rather than marking that a hard FAIL, wait out the server's suggested
+    retryDelay (or a default backoff, plus a small buffer) and retry the
+    whole scenario (from a fresh reset_database()) exactly once before
+    giving up.
     """
     passed, md, run, error = await _run_scenario_once(scenario)
     retried = False
-    if error is not None and _is_rate_limit_error(error):
+    reason = _retryable_api_error(error) if error is not None else None
+    if reason is not None:
         delay = (_extract_retry_delay_seconds(error) or DEFAULT_RETRY_BACKOFF_SECONDS) + RETRY_DELAY_BUFFER_SECONDS
         print(
-            f"  -> {scenario.key} hit a 429 (Gemini free-tier rate limit); "
+            f"  -> {scenario.key} hit {reason} from the model API; "
             f"retrying once after {delay:.0f}s ..."
         )
         await asyncio.sleep(delay)
@@ -779,10 +791,10 @@ def _render_summary(records: list[dict], started: str) -> str:
             f"{_fmt_spread(s['total_tokens'])} | {_fmt_spread(s['llm_calls'])} | "
             f"{_fmt_spread(s['tool_calls'])} | {stops} |"
         )
-    retried = sum(1 for r in records if r.get("retried_after_429"))
+    retried = sum(1 for r in records if r.get("retried_after_api_error") or r.get("retried_after_429"))
     lines += [
         "",
-        f"{retried} run(s) hit the free-tier rate limit once and were retried; "
+        f"{retried} run(s) hit a temporary model API error (429 or 503) once and were retried; "
         "only the retry is counted.",
         "",
     ]
@@ -828,7 +840,7 @@ async def main_async(scenario_key: str | None, repeat: int = 1) -> int:
                 "scenario": scenario.key,
                 "run": attempt,
                 "passed": passed,
-                "retried_after_429": retried,
+                "retried_after_api_error": retried,
                 "model": os.environ.get("AGENT_MODEL", "gemini-3.1-flash-lite"),
                 "metrics": m.to_dict(),
             }
