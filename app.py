@@ -13,6 +13,11 @@ Three tabs:
 
 Config is read from the environment (GOOGLE_API_KEY, HF_TOKEN, AGENT_MODEL) - Spaces
 injects secrets as env vars; python-dotenv loads a local .env for local development.
+
+Deployment guards:
+  APP_USERNAME / APP_PASSWORD - login for the whole app. Required on a Space
+                                (SPACE_ID is set there): it will not start without them.
+  AGENT_MAX_LLM_CALLS          - model calls allowed per chat turn (default 30).
 """
 
 from __future__ import annotations
@@ -46,6 +51,38 @@ HF_TOKEN = os.environ.get("HF_TOKEN")
 AGENT_MODEL = os.environ.get("AGENT_MODEL", "gemini-3.1-flash-lite")
 
 _VENUE_TZ = ZoneInfo("Australia/Sydney")  # AEST/AEDT, same clock as mcp_server.py
+
+# ADK's default is 500 model calls per run. The heaviest eval scenario needs
+# 16, so 30 leaves room while stopping an agent stuck in a loop early.
+DEFAULT_MAX_LLM_CALLS = 30
+
+
+def auth_from_env() -> tuple[str, str] | None:
+    """Login for the app, from APP_USERNAME and APP_PASSWORD.
+
+    None (no login) is allowed only off Spaces. On a Space (SPACE_ID is set),
+    or when only one of the two is set, refuse to start: a public app with
+    the owner tab open to anyone is worse than no app.
+    """
+    user = os.environ.get("APP_USERNAME", "").strip()
+    password = os.environ.get("APP_PASSWORD", "")
+    if user and password:
+        return (user, password)
+    if user or password:
+        raise RuntimeError("Set both APP_USERNAME and APP_PASSWORD, or neither (local use only).")
+    if os.environ.get("SPACE_ID"):
+        raise RuntimeError(
+            "Refusing to start a Hugging Face Space without a login: set the "
+            "APP_USERNAME and APP_PASSWORD secrets in the Space settings."
+        )
+    return None
+
+
+def run_config():
+    """Per-turn limits for the ADK runner."""
+    from google.adk.agents.run_config import RunConfig
+
+    return RunConfig(max_llm_calls=int(os.environ.get("AGENT_MAX_LLM_CALLS", DEFAULT_MAX_LLM_CALLS)))
 
 logger.info(
     "Storage: %s. On Hugging Face Spaces (free tier) this directory is EPHEMERAL - "
@@ -188,18 +225,32 @@ async def chat_respond(message: str, history: list[dict], session_id: str):
 
     from google.genai import errors, types
 
+    from google.adk.agents.invocation_context import LlmCallsLimitExceededError
+
+    limits = run_config()
     trace_lines: list[str] = []
     final_text = ""
     try:
         new_message = types.Content(role="user", parts=[types.Part.from_text(text=message)])
         async for event in runner.run_async(
-            user_id=_CHAT_USER_ID, session_id=session_id, new_message=new_message
+            user_id=_CHAT_USER_ID, session_id=session_id, new_message=new_message, run_config=limits
         ):
             trace_lines.extend(_render_trace_line(event))
             if event.content and event.content.parts:
                 for part in event.content.parts:
                     if part.text:
                         final_text = part.text
+    except LlmCallsLimitExceededError:
+        logger.warning("Chat turn stopped at the limit of %d model calls", limits.max_llm_calls)
+        history.append({
+            "role": "assistant",
+            "content": (
+                f"⚠️ I stopped after {limits.max_llm_calls} model calls on this message, the limit "
+                "that protects the API quota. Try a shorter or more specific request."
+            ),
+        })
+        trace_md = "\n".join(trace_lines) if trace_lines else "_No trace available._"
+        return history, "", trace_md, session_id
     except errors.APIError as exc:
         history.append({"role": "assistant", "content": _friendly_api_error(exc)})
         trace_md = "\n".join(trace_lines) if trace_lines else "_No tool calls recorded before the error._"
@@ -604,4 +655,4 @@ def build_demo() -> gr.Blocks:
 demo = build_demo()
 
 if __name__ == "__main__":
-    demo.queue().launch()
+    demo.queue().launch(auth=auth_from_env())
