@@ -61,6 +61,15 @@ def _get_connection() -> sqlite3.Connection:
     return conn
 
 
+def _venue_now_iso() -> str:
+    """Current venue time (AEST, UTC+10) as a naive ISO string, the format
+    every timestamp column in venue.db uses."""
+    from datetime import datetime, timedelta, timezone
+
+    venue_tz = timezone(timedelta(hours=10))
+    return datetime.now(timezone.utc).astimezone(venue_tz).replace(tzinfo=None).isoformat()
+
+
 # ---------------------------------------------------------------------------
 # Security helpers - input validation
 # ---------------------------------------------------------------------------
@@ -1639,7 +1648,9 @@ def cancel_scheduled_post(post_id: int, reason: str) -> dict:
     Cancel a scheduled post.
 
     Only posts in 'pending_approval' or 'approved' statuses can be cancelled.
-    Once published, a post cannot be cancelled through this tool.
+    Once published, a post cannot be cancelled through this tool. Any approval
+    request still pending for the post is closed as 'rejected', so the owner
+    can't approve a post that no longer exists.
 
     Parameters
     ----------
@@ -1666,6 +1677,17 @@ def cancel_scheduled_post(post_id: int, reason: str) -> dict:
             cur.execute(
                 "UPDATE scheduled_posts SET status = 'cancelled', rejection_reason = ? WHERE id = ?",
                 (reason, post_id)
+            )
+            # Close any approval still waiting on the owner. Left open, the
+            # owner could approve it later and move the post back to 'approved'.
+            cur.execute(
+                """
+                UPDATE approvals
+                SET    status = 'rejected', decided_at = ?, decided_by = 'system',
+                       note = 'Post cancelled before owner decision'
+                WHERE  item_type = 'post' AND item_id = ? AND status = 'pending'
+                """,
+                (_venue_now_iso(), post_id),
             )
             conn.commit()
             
@@ -2246,9 +2268,9 @@ def get_approval_status(approval_id: int) -> dict:
                 post = cur.fetchone()
                 if post and post["status"] == "pending_approval":
                     if appr_status == "approved":
-                        cur.execute("UPDATE scheduled_posts SET status = 'approved' WHERE id = ?", (post_id,))
+                        cur.execute("UPDATE scheduled_posts SET status = 'approved' WHERE id = ? AND status = 'pending_approval'", (post_id,))
                     else:
-                        cur.execute("UPDATE scheduled_posts SET status = 'rejected', rejection_reason = ? WHERE id = ?", (approval["note"], post_id))
+                        cur.execute("UPDATE scheduled_posts SET status = 'rejected', rejection_reason = ? WHERE id = ? AND status = 'pending_approval'", (approval["note"], post_id))
                     conn.commit()
             
             # Re-fetch post for complete response
