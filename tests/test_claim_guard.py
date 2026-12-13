@@ -114,6 +114,52 @@ def test_guard_ignores_other_agents_and_other_turns() -> None:
     assert guard(_context(events)) is not None
 
 
+def test_status_reported_from_a_read_is_not_a_false_claim() -> None:
+    """ "Your post is scheduled" after get_scheduled_posts just reports what
+    the read returned; it does not claim this turn scheduled anything."""
+    guard = claim_guard.make_claim_guard()
+    events = [
+        _event(_call("c1", "get_scheduled_posts", {}), author="publishing_agent"),
+        _event(_result("c1", "get_scheduled_posts", _mcp({"posts": [{"id": 3}]})), author="publishing_agent"),
+        _event(_part(text="Yes, your Friday post is scheduled for 6pm."), author="publishing_agent"),
+    ]
+
+    assert guard(_context(events, agent_name="publishing_agent")) is None
+
+
+def test_action_claim_still_needs_the_action_tool() -> None:
+    """A read does not back "I have scheduled": only schedule_post does."""
+    guard = claim_guard.make_claim_guard()
+    events = [
+        _event(_call("c1", "get_scheduled_posts", {}), author="publishing_agent"),
+        _event(_result("c1", "get_scheduled_posts", _mcp({"posts": []})), author="publishing_agent"),
+        _event(_part(text="Done, I've scheduled your post for Friday."), author="publishing_agent"),
+    ]
+
+    assert guard(_context(events, agent_name="publishing_agent")) is not None
+
+
+def test_guard_stays_out_when_a_sub_agent_answered_last() -> None:
+    """publishing_agent has sub-agents. If it handed the turn to one, its own
+    earlier line is not the reply the user sees, so do not rewrite it."""
+    guard = claim_guard.make_claim_guard()
+    events = [
+        _event(_part(text="I've scheduled the post, now making the image."), author="publishing_agent"),
+        _event(_call("t1", "transfer_to_agent", {"agent_name": "publishing_image_agent"}), author="publishing_agent"),
+        _event(_part(text="Here is your image."), author="publishing_image_agent"),
+    ]
+
+    assert guard(_context(events, agent_name="publishing_agent")) is None
+
+
+def test_guard_skips_thought_parts() -> None:
+    guard = claim_guard.make_claim_guard()
+    thought = SimpleNamespace(function_call=None, function_response=None, text=BOOKED, thought=True)
+    events = [_event(_part(text="Which day suits you best?")), _event(thought)]
+
+    assert guard(_context(events)) is None
+
+
 # --- which agents have it --------------------------------------------------------
 
 
