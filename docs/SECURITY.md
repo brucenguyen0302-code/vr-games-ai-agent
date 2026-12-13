@@ -130,7 +130,7 @@ applies it to every write tool before touching the database:
 |---|---|---|
 | `create_booking` | `customer_name`, `contact`, `attraction_name` | 200 chars |
 | `schedule_post` | `caption`, `image_path` | 3000 / 500 chars |
-| `reply_instagram_dm` | `thread_id`, `message_text` | 200 / 2000 chars |
+| `draft_instagram_dm_reply` | `thread_id`, `message_text` | 200 / 2000 chars |
 | `log_customer_interaction` | `summary`, `outcome`, `customer_handle` | 2000 / 2000 / 200 chars |
 | `flag_for_owner_review` | `context`, `reason` | 1000 / 2000 chars |
 | `generate_image` | `prompt` | 2000 chars |
@@ -181,7 +181,7 @@ python scripts/check_secrets.py
 **Threat:** An agent stuck in a retry/planning loop (e.g. misinterpreting
 a tool error and retrying indefinitely) could hammer expensive or
 externally visible tools: burning through Hugging Face inference quota,
-spamming a real customer's DM thread, or repeatedly publishing to a live
+flooding the owner with DM drafts, or repeatedly publishing to a live
 Instagram/TikTok account.
 
 **Mitigation:** `mcp_server/server.py` adds an in-process, per-tool,
@@ -190,7 +190,7 @@ rolling-hour call counter (`_check_rate_limit`) applied to:
 | Tool | Default limit | Env override |
 |---|---|---|
 | `generate_image` | 20/hour | `RATE_LIMIT_GENERATE_IMAGE_PER_HOUR` |
-| `reply_instagram_dm` | 60/hour | `RATE_LIMIT_REPLY_DM_PER_HOUR` |
+| `draft_instagram_dm_reply` | 60/hour | `RATE_LIMIT_REPLY_DM_PER_HOUR` |
 | `publish_instagram_post` | 10/hour | `RATE_LIMIT_PUBLISH_PER_HOUR` |
 | `publish_tiktok_post` | 10/hour | `RATE_LIMIT_PUBLISH_PER_HOUR` |
 
@@ -205,3 +205,18 @@ server restart and does not coordinate across multiple server instances.
 It is a safety net against runaway *agent* behavior, not a substitute for
 provider-side rate limiting (Instagram/TikTok/Hugging Face all enforce
 their own limits independently).
+
+## 7. DM replies need a person to send them
+
+**Threat:** `sales_agent` reads text written by strangers. If a message
+misleads it, the most direct harm it could do is message customers. Before
+this change `reply_instagram_dm` sent replies with no one checking (the real
+send was still a stub, so nothing had gone out yet).
+
+**Mitigation:** the agent's only DM tool is `draft_instagram_dm_reply`, which
+saves a moderated draft in `dm_drafts` with status `pending_approval`.
+Sending is `owner_send_dm_draft`, a plain function that is not registered as
+an MCP tool, so no agent can call it; `owner_console.py` (`dms`, `send`,
+`discard`) and the Gradio owner tab are the only callers. A draft moves
+`pending_approval` to `sent` or `discarded` once, guarded in SQL. The claim
+guard treats "I've replied" and "I've sent" as never backed by an agent tool.

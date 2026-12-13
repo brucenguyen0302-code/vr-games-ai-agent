@@ -2,11 +2,12 @@ import sqlite3
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
+import os
 import sys
 import shlex
 
 PROJECT_ROOT = Path(__file__).parent.resolve()
-DB_PATH = PROJECT_ROOT / "data" / "venue.db"
+DB_PATH = Path(os.environ.get("VENUE_DB_PATH") or PROJECT_ROOT / "data" / "venue.db")
 
 def _get_connection() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH)
@@ -98,12 +99,46 @@ def decide_approval(approval_id: int, decision: str, reason: str):
         if 'conn' in locals():
             conn.close()
 
+def list_dm_drafts():
+    from mcp_server import server
+
+    drafts = server.owner_list_dm_drafts()
+    if not drafts:
+        print("No DM replies waiting.")
+        return
+    for d in drafts:
+        print(f"\n[Draft {d['id']}] thread {d['thread_id']} ({d['customer_handle']})")
+        print(f"  Customer: {d['customer_message']}")
+        print(f"  Reply:    {d['message_text']}")
+
+
+def send_dm_draft(draft_id: int):
+    from mcp_server import server
+
+    result = server.owner_send_dm_draft(draft_id)
+    if "error" in result:
+        print(f"Error: {result['error']}")
+    else:
+        mode = " (simulated)" if result.get("simulated") else ""
+        print(f"Draft {draft_id} SENT{mode}.")
+
+
+def discard_dm_draft(draft_id: int):
+    from mcp_server import server
+
+    result = server.owner_discard_dm_draft(draft_id)
+    print(f"Error: {result['error']}" if "error" in result else f"Draft {draft_id} DISCARDED.")
+
+
 def main():
     print("Welcome to the Innoviz Crown Owner Console")
     print("Commands:")
     print("  list                       - Show pending approvals")
     print("  approve <id> [note]        - Approve a post")
     print("  reject <id> <reason>       - Reject a post")
+    print("  dms                        - Show DM replies waiting to be sent")
+    print("  send <draft id>            - Send a drafted DM reply")
+    print("  discard <draft id>         - Discard a drafted DM reply")
     print("  quit / exit                - Exit console")
     
     while True:
@@ -137,6 +172,13 @@ def main():
                     continue
                     
                 decide_approval(approval_id, f"{cmd}d", reason) # 'approved' or 'rejected'
+            elif cmd == "dms":
+                list_dm_drafts()
+            elif cmd in ("send", "discard"):
+                if len(parts) < 2 or not parts[1].isdigit():
+                    print(f"Usage: {cmd} <draft id>")
+                    continue
+                (send_dm_draft if cmd == "send" else discard_dm_draft)(int(parts[1]))
             else:
                 print(f"Unknown command: {cmd}")
         except KeyboardInterrupt:
