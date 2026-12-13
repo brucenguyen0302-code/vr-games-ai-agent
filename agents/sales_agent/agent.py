@@ -7,11 +7,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from google.adk.agents import LlmAgent
-from google.adk.agents.callback_context import CallbackContext
 from google.adk.agents.readonly_context import ReadonlyContext
 from google.adk.tools.mcp_tool import McpToolset
 from google.adk.tools.mcp_tool.mcp_session_manager import StdioConnectionParams
-from google.genai import types
 from mcp import StdioServerParameters
 
 # Load environment variables (e.g. GOOGLE_API_KEY) from the project root
@@ -19,7 +17,7 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent.resolve()
 load_dotenv(PROJECT_ROOT / ".env")
 
 sys.path.insert(0, str(PROJECT_ROOT))
-from agents.common.claim_verifier import find_claims, rewrite_response, unverified  # noqa: E402
+from agents.common.claim_guard import make_claim_guard  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -83,69 +81,9 @@ def build_sales_instruction(context: ReadonlyContext) -> str:
     return _current_date_line() + INSTRUCTION.strip()
 
 
-def _verify_claims_guard(callback_context: CallbackContext) -> types.Content | None:
-    """after_agent_callback: structural backstop for the "claimed action"
-    problem the instructions above try to prevent - model instructions alone
-    can't *guarantee* the model never narrates an action it didn't take, so
-    this verifies the actual response against the actual tool calls made
-    this turn (agents/common/claim_verifier.py - the same logic
-    scripts/demo_scenarios.py's assertions use) and corrects it in code
-    before it's returned.
-
-    Runs once after the whole ReAct loop for this turn completes (all tool
-    calls already made). Returning a types.Content here makes ADK append it
-    as one more event, which becomes the new final response; the original,
-    uncorrected response stays in the session history so the guard's
-    intervention is visible rather than hidden.
-    """
-    events = [
-        e
-        for e in callback_context.session.events
-        if e.invocation_id == callback_context.invocation_id
-        and e.author == callback_context.agent_name
-    ]
-    tool_calls = [
-        (part.function_call.name, dict(part.function_call.args or {}))
-        for e in events
-        if e.content
-        for part in e.content.parts
-        if part.function_call
-    ]
-    response_text = None
-    for e in events:
-        if not e.content:
-            continue
-        for part in e.content.parts:
-            if part.text:
-                response_text = part.text
-    if not response_text:
-        return None
-
-    claims = find_claims(response_text, tool_calls)
-    bad = unverified(claims)
-    if not bad:
-        return None
-
-    logger.warning(
-        "sales_agent output guard: %d unverified action claim(s) found - %s",
-        len(bad),
-        "; ".join(
-            f'"{c.label}" -> {c.tool_name}'
-            + (f" (handle=@{c.handle})" if c.handle else "")
-            for c in bad
-        ),
-    )
-    callback_context.state["claim_guard_findings"] = [
-        {
-            "label": c.label,
-            "tool_name": c.tool_name,
-            "handle": c.handle,
-            "excerpt": c.excerpt,
-        }
-        for c in bad
-    ]
-    corrected_text = rewrite_response(response_text, claims)
-    return types.Content(role="model", parts=[types.Part.from_text(text=corrected_text)])
+# Corrects claims ("I've flagged", "booked", ...) that no successful tool call
+# in this turn backs up. See agents/common/claim_guard.py.
+_verify_claims_guard = make_claim_guard()
 
 
 def create_sales_agent() -> LlmAgent:

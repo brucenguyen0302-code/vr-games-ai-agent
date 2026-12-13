@@ -13,6 +13,7 @@ Used from two places that must never drift out of sync:
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from typing import Iterable
@@ -182,6 +183,31 @@ def find_claims(text: str, tool_calls: Iterable[tuple[str, dict]]) -> list[Claim
 
     claims.sort(key=lambda c: c.start)
     return claims
+
+
+def response_failed(response: object) -> bool:
+    """True if a tool result reports a failure, or there was no result.
+
+    MCP tool results arrive as {"content": [{"type": "text", "text": "<json>"}],
+    "isError": bool}; our tools signal failure with an "error" key in that
+    JSON. Plain tools return a dict directly.
+    """
+    if response is None:
+        return True
+    if not isinstance(response, dict):
+        return False
+    if response.get("isError") or "error" in response:
+        return True
+    for part in response.get("content") or []:
+        if not (isinstance(part, dict) and part.get("type") == "text"):
+            continue
+        try:
+            payload = json.loads(part.get("text") or "")
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if isinstance(payload, dict) and "error" in payload:
+            return True
+    return False
 
 
 def unverified(claims: Iterable[Claim]) -> list[Claim]:
