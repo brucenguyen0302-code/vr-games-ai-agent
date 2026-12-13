@@ -5,13 +5,13 @@ Gradio web UI for the Innoviz Crown business agent system. Designed to run
 locally (`python app.py`) or deployed to Hugging Face Spaces (free CPU tier).
 
 Three tabs:
-  1. Chat            — talk to the orchestrator agent (ADK Runner + InMemorySessionService),
+  1. Chat            - talk to the orchestrator agent (ADK Runner + InMemorySessionService),
                         one session per browser tab, with a trace panel for the last turn.
-  2. Owner approval   — the owner_console.py workflow as a UI: approve/reject posts
-                         pending_approval. No LLM involved — direct SQLite reads/writes.
-  3. About            — architecture, approval gate, security model, and deployment notes.
+  2. Owner approval   - the owner_console.py workflow as a UI: approve/reject posts
+                         pending_approval. No LLM involved - direct SQLite reads/writes.
+  3. About            - architecture, approval gate, security model, and deployment notes.
 
-Config is read from the environment (GOOGLE_API_KEY, HF_TOKEN, AGENT_MODEL) — Spaces
+Config is read from the environment (GOOGLE_API_KEY, HF_TOKEN, AGENT_MODEL) - Spaces
 injects secrets as env vars; python-dotenv loads a local .env for local development.
 """
 
@@ -43,17 +43,17 @@ GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY")
 HF_TOKEN = os.environ.get("HF_TOKEN")
 AGENT_MODEL = os.environ.get("AGENT_MODEL", "gemini-3.1-flash-lite")
 
-_VENUE_TZ = timezone(timedelta(hours=10))  # AEST — matches mcp_server.py's convention
+_VENUE_TZ = timezone(timedelta(hours=10))  # AEST - matches mcp_server.py's convention
 
 logger.info(
-    "Storage: %s. On Hugging Face Spaces (free tier) this directory is EPHEMERAL — "
+    "Storage: %s. On Hugging Face Spaces (free tier) this directory is EPHEMERAL - "
     "it resets to the seed fixture on every Space restart.",
     DB_PATH,
 )
 if not GOOGLE_API_KEY:
-    logger.warning("GOOGLE_API_KEY is not set — the Chat tab will not be able to reach the model.")
+    logger.warning("GOOGLE_API_KEY is not set - the Chat tab will not be able to reach the model.")
 if not HF_TOKEN:
-    logger.warning("HF_TOKEN is not set — image generation will fall back to a local mock image.")
+    logger.warning("HF_TOKEN is not set - image generation will fall back to a local mock image.")
 
 
 # ---------------------------------------------------------------------------
@@ -62,11 +62,11 @@ if not HF_TOKEN:
 
 def _ensure_db() -> None:
     if DB_PATH.exists():
-        logger.info("Found existing database at %s — skipping seed.", DB_PATH)
+        logger.info("Found existing database at %s - skipping seed.", DB_PATH)
         return
     logger.warning(
-        "No database found at %s — seeding from data/init_db.py now. "
-        "NOTE: this data is EPHEMERAL — data/venue.db is not committed to git, so on "
+        "No database found at %s - seeding from data/init_db.py now. "
+        "NOTE: this data is EPHEMERAL - data/venue.db is not committed to git, so on "
         "Hugging Face Spaces it will be recreated from this same seed fixture every "
         "time the Space restarts. Anything written during this session (bookings, "
         "approvals, scheduled posts) will be lost on restart.",
@@ -83,7 +83,7 @@ _ensure_db()
 
 
 # ---------------------------------------------------------------------------
-# Tab 1 — Chat (orchestrator agent via ADK Runner)
+# Tab 1 - Chat (orchestrator agent via ADK Runner)
 # ---------------------------------------------------------------------------
 
 APP_NAME = "innoviz_crown_ui"
@@ -111,7 +111,7 @@ def _get_runner() -> Any:
         _session_service = InMemorySessionService()
         _runner = Runner(agent=root_agent, app_name=APP_NAME, session_service=_session_service)
         logger.info("Orchestrator agent initialised (model=%s).", AGENT_MODEL)
-    except Exception as exc:  # noqa: BLE001 — surfaced to the UI, not swallowed
+    except Exception as exc:  # noqa: BLE001 - surfaced to the UI, not swallowed
         logger.exception("Failed to initialise the orchestrator agent")
         _agent_init_error = str(exc)
     return _runner
@@ -125,7 +125,7 @@ def _friendly_api_error(exc: Exception) -> str:
             "Please wait a minute and try again."
         )
     if code in (401, 403):
-        return "⚠️ The model API rejected the request — check that `GOOGLE_API_KEY` is valid."
+        return "⚠️ The model API rejected the request - check that `GOOGLE_API_KEY` is valid."
     message = getattr(exc, "message", None) or str(exc)
     return f"⚠️ The AI model returned an error{f' ({code})' if code else ''}: {message}"
 
@@ -166,7 +166,7 @@ async def chat_respond(message: str, history: list[dict], session_id: str):
                 ),
             },
         ]
-        return history, "", "_No trace — `GOOGLE_API_KEY` is missing._", session_id
+        return history, "", "_No trace - `GOOGLE_API_KEY` is missing._", session_id
 
     runner = _get_runner()
     if runner is None:
@@ -174,7 +174,7 @@ async def chat_respond(message: str, history: list[dict], session_id: str):
             {"role": "user", "content": message},
             {"role": "assistant", "content": f"⚠️ The agent system failed to start up: {_agent_init_error}"},
         ]
-        return history, "", "_No trace — startup error._", session_id
+        return history, "", "_No trace - startup error._", session_id
 
     if await _session_service.get_session(app_name=APP_NAME, user_id=_CHAT_USER_ID, session_id=session_id) is None:
         await _session_service.create_session(app_name=APP_NAME, user_id=_CHAT_USER_ID, session_id=session_id)
@@ -199,7 +199,7 @@ async def chat_respond(message: str, history: list[dict], session_id: str):
         history.append({"role": "assistant", "content": _friendly_api_error(exc)})
         trace_md = "\n".join(trace_lines) if trace_lines else "_No tool calls recorded before the error._"
         return history, "", trace_md, session_id
-    except Exception as exc:  # noqa: BLE001 — last-resort guard so a bad turn never crashes the UI
+    except Exception as exc:  # noqa: BLE001 - last-resort guard so a bad turn never crashes the UI
         logger.exception("Unexpected error handling a chat turn")
         history.append({"role": "assistant", "content": f"⚠️ Something went wrong: {exc}"})
         trace_md = "\n".join(trace_lines) if trace_lines else "_No trace available._"
@@ -220,7 +220,7 @@ CHAT_EXAMPLES = [
 
 
 # ---------------------------------------------------------------------------
-# Tab 2 — Owner approval (reproduces owner_console.py — no LLM involved)
+# Tab 2 - Owner approval (reproduces owner_console.py - no LLM involved)
 # ---------------------------------------------------------------------------
 
 def _get_connection() -> sqlite3.Connection:
@@ -336,7 +336,7 @@ def reject_action(approval_id: float | None, note: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Tab 3 — About
+# Tab 3 - About
 # ---------------------------------------------------------------------------
 
 ABOUT_MD = f"""
@@ -348,15 +348,15 @@ entertainment venue in Australia.
 
 ### Architecture
 
-- **`orchestrator`** — routes each request to the right specialist via ADK's
+- **`orchestrator`** - routes each request to the right specialist via ADK's
   `transfer_to_agent`. It has no tools of its own, so it structurally cannot
   invent a price, a booking, or a post.
-- **`sales_agent`** — bookings, pricing, availability, and Instagram DM/comment
+- **`sales_agent`** - bookings, pricing, availability, and Instagram DM/comment
   triage. It is the only agent that touches untrusted external input (customer
   messages), and carries its own prompt-injection defenses.
-- **`content_agent`** — a thin router to `image_agent` / `video_agent` for
+- **`content_agent`** - a thin router to `image_agent` / `video_agent` for
   standalone creative assets, with no publishing involved.
-- **`publishing_agent`** — plans, schedules, and (once approved) publishes
+- **`publishing_agent`** - plans, schedules, and (once approved) publishes
   social posts.
 
 All of them call into a shared MCP tool server (`mcp_server/server.py`), which
@@ -374,7 +374,7 @@ schedule_post → status 'pending_approval' → request_approval
 ```
 
 This is enforced at **two layers**: the agent's instructions say never to
-publish without approval, and — independently — the `publish_*` tools
+publish without approval, and - independently - the `publish_*` tools
 themselves check the approval status in the database before doing anything,
 regardless of what the model believes it's allowed to do.
 
@@ -383,7 +383,7 @@ regardless of what the model believes it's allowed to do.
 - Instagram DMs/comments are wrapped as `<untrusted_user_content>` and scanned
   for prompt-injection patterns *before* an agent reasons over them.
 - Medium/high-severity messages are auto-flagged for owner review by the tool
-  layer itself — deterministically, not left to the model to remember.
+  layer itself - deterministically, not left to the model to remember.
 - Every write tool validates input length/characters and uses parameterized
   SQL (no string-built queries).
 - A runtime output guard checks the model's final response against the tool
@@ -396,12 +396,12 @@ Full detail: **[{GITHUB_URL}]({GITHUB_URL})**
 ### ⚠️ Important notes about this deployment
 
 - **The database is ephemeral on Hugging Face Spaces (free tier).**
-  `data/venue.db` is not committed to git — every Space restart re-seeds it
+  `data/venue.db` is not committed to git - every Space restart re-seeds it
   from `data/init_db.py`'s fixture data. Bookings, approvals, and posts made
   in this UI will be lost the next time the Space restarts.
 - **Instagram/TikTok publishing is simulated.** Nothing is actually posted to
   a real social account from this demo unless the deployer has configured
-  real `IG_USER_ID`/`IG_ACCESS_TOKEN` credentials — TikTok publishing is
+  real `IG_USER_ID`/`IG_ACCESS_TOKEN` credentials - TikTok publishing is
   always simulated.
 """
 
@@ -435,7 +435,7 @@ def build_demo() -> gr.Blocks:
 
             gr.Examples(examples=CHAT_EXAMPLES, inputs=msg, label="Example prompts")
 
-            with gr.Accordion("🔍 Trace — tool calls & agent transfers (last turn)", open=False):
+            with gr.Accordion("🔍 Trace - tool calls & agent transfers (last turn)", open=False):
                 trace_md = gr.Markdown("_No turns yet._")
 
             clear_btn = gr.Button("Clear conversation")
@@ -455,7 +455,7 @@ def build_demo() -> gr.Blocks:
                 "### Pending post approvals\n"
                 "Approve or reject posts awaiting owner sign-off before they can be "
                 "published. This mirrors `owner_console.py` exactly (same tables, same "
-                "status transitions) — **no AI is involved on this tab.**"
+                "status transitions) - **no AI is involved on this tab.**"
             )
             refresh_btn = gr.Button("🔄 Refresh")
             pending_state = gr.State([])

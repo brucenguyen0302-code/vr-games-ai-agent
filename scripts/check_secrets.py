@@ -41,7 +41,7 @@ _SECRET_PATTERNS: list[tuple[str, re.Pattern]] = [
 ]
 
 # This file legitimately contains the pattern source text above (as string
-# literals, not real keys) — never flag itself.
+# literals, not real keys) - never flag itself.
 _EXCLUDE_PATHS = {"scripts/check_secrets.py"}
 _EXCLUDE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".db", ".pdf"}
 
