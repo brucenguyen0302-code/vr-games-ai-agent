@@ -1,24 +1,30 @@
 # Innoviz Crown Business Agent
 
-A multi-agent system that automates marketing content creation and customer
-engagement for **Innoviz Crown**, a real VR entertainment venue in Australia
-(Instagram [@thrillmates](https://instagram.com/thrillmates)). It drafts
-replies to customer DMs and comments for human review, checks availability
-and creates bookings against the venue database, generates on-brand images
-and video scripts, and schedules social posts - with every publish gated
-behind explicit owner approval. Outbound sends are simulated by default:
-DM replies and TikTok posts always are, and Instagram publishing only goes
-live once `IG_USER_ID`/`IG_ACCESS_TOKEN` are configured.
+A multi-agent system for **Innoviz Crown**, a VR entertainment venue in
+Sydney (Instagram [@thrillmates](https://instagram.com/thrillmates)). I
+worked shifts there and saw that customer messages, bookings and social
+posts were all handled by hand, so I built this to help.
+
+What it does:
+
+- drafts replies to customer DMs and comments for staff to review
+- checks availability and creates bookings in the venue database
+- generates on-brand images and video scripts
+- schedules social posts, which only go out after the owner approves them
+
+Outbound sends are simulated by default. DM replies and TikTok posts are
+always simulated. Instagram posts are only published for real when
+`IG_USER_ID` and `IG_ACCESS_TOKEN` are set.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
     Staff["Venue staff<br/>(operates the agents)"] --> O
-    O["orchestrator<br/>(router only — no tools)"]
-    O -->|transfer_to_agent| S["sales_agent<br/>bookings · pricing · DMs · escalation"]
-    O -->|transfer_to_agent| C["content_agent<br/>(router only — no tools)"]
-    O -->|transfer_to_agent| P["publishing_agent<br/>schedule · approve · publish"]
+    O["orchestrator<br/>(router, no tools)"]
+    O -->|transfer_to_agent| S["sales_agent<br/>bookings, pricing, DMs, escalation"]
+    O -->|transfer_to_agent| C["content_agent<br/>(router, no tools)"]
+    O -->|transfer_to_agent| P["publishing_agent<br/>schedule, approve, publish"]
 
     C -->|transfer_to_agent| CI["image_agent"]
     C -->|transfer_to_agent| CV["video_agent"]
@@ -33,400 +39,354 @@ flowchart TD
     PI --> MCP
     PV --> MCP
 
-    Cust["Customer<br/>Instagram DMs & comments"] -. "get_instagram_dms / get_instagram_comments<br/>(untrusted text, read as tool data)" .-> MCP
+    Cust["Customer<br/>Instagram DMs and comments"] -. "get_instagram_dms / get_instagram_comments<br/>(untrusted text, read as tool data)" .-> MCP
 
-    P -. "schedule_post → pending_approval" .-> DB[("venue.db")]
+    P -. "schedule_post: pending_approval" .-> DB[("venue.db")]
     Owner["Venue owner<br/>owner_console.py"] -. "approve / reject" .-> DB
     P -. "get_approval_status" .-> DB
 ```
 
-The agents don't have a live chat surface facing the public — a venue
-staff member is the one talking to `orchestrator` (via `adk web` or the
-demo scripts). Customer DMs and comments enter the system the other way:
-as rows in `venue.db` that `sales_agent` reads through
-`get_instagram_dms`/`get_instagram_comments`, wrapped as untrusted tool
-data (see [Security](#security)), not as messages typed into the
-conversation.
+Customers never chat with the agents directly. A staff member talks to
+`orchestrator` (through `adk web`, the Gradio app or the demo scripts).
+Customer DMs and comments come in as rows in `venue.db`, and
+`sales_agent` reads them with `get_instagram_dms` and
+`get_instagram_comments`. The text is wrapped and treated as untrusted
+data (see [Security](#security)).
 
-Every box above is a Google ADK `LlmAgent`. Sub-agents are wired via ADK's
-`sub_agents=[...]` and can only be reached through the `transfer_to_agent`
-tool — an agent can never call another agent directly, only hand control
-to it.
+Every box in the diagram is a Google ADK `LlmAgent`. Sub-agents are set
+with `sub_agents=[...]`, so an agent can only hand control to another one
+through `transfer_to_agent`. It can't call another agent like a function.
 
-**Why the split is shaped this way:**
+### Why it is split this way
 
-- **`orchestrator`** has no tools of its own and holds no business
-  knowledge — it exists purely to classify a request (sales vs. content
-  vs. publishing) and route it. That's deliberate: since it can't call any
-  MCP tool, it structurally cannot invent a price, a booking, or a post.
-- **`sales_agent`** is the only agent that touches untrusted external
-  input (Instagram DMs and comments), so it's isolated with its own
-  tool set that includes the security tools (`detect_prompt_injection`,
-  `flag_for_owner_review`) and its own `after_agent_callback` guard
-  (see [Security](#security)).
-- **`content_agent`** is a second thin router (also no tools), splitting
-  by media type into `image_agent` / `video_agent`. Standalone content
-  requests never touch booking or publishing tools.
-- **`image_agent` / `video_agent`** are built by one factory function
+- **`orchestrator`** has no tools. Its only job is to decide whether a
+  request is about sales, content or publishing and pass it on. Because it
+  can't call any MCP tool, it has no way to make up a price, a booking or
+  a post.
+- **`sales_agent`** is the only agent that reads customer text, so it is
+  the one that gets the security tools (`detect_prompt_injection`,
+  `flag_for_owner_review`) and an `after_agent_callback` that checks its
+  replies (see [Security](#security)).
+- **`content_agent`** is another router with no tools. It sends image
+  work to `image_agent` and video work to `video_agent`. Content requests
+  never reach booking or publishing tools.
+- **`image_agent` and `video_agent`** come from factory functions
   (`create_image_agent`, `create_video_agent` in
-  `agents/content_agent/agent.py`) and reused twice: once under
-  `content_agent` for standalone assets, and once under `publishing_agent`
-  (with a `publishing_` name prefix) when an image or script is needed as
-  part of a scheduling workflow — see [lesson #3](#engineering-lessons-learned)
-  for why the prefix exists.
-- **`publishing_agent`** owns the entire schedule → request-approval →
-  publish pipeline and is the only agent allowed to call
-  `publish_instagram_post` / `publish_tiktok_post` — and even it is
-  instructed never to call them without a confirmed `get_approval_status`
-  result.
+  `agents/content_agent/agent.py`). They are used twice: under
+  `content_agent` for one-off assets, and under `publishing_agent` with a
+  `publishing_` name prefix when a post needs an image or script. The
+  prefix is explained in [lessons learned](#lessons-learned).
+- **`publishing_agent`** runs the schedule, approval and publish steps.
+  It is the only agent that can call `publish_instagram_post` and
+  `publish_tiktok_post`.
 
 ## Try it without API keys
 
-All five demo scenarios have pre-generated transcripts checked into
-[`docs/transcripts/`](docs/transcripts/), showing the complete trace for a
-real run — every tool call and its arguments, every agent transfer, and
-every claim-guard correction. That's enough to read and evaluate the
-system's actual behavior (routing, tool use, the approval gate, the
-prompt-injection defense) without installing anything or configuring
-`GOOGLE_API_KEY`/`HF_TOKEN`. Start with
-[`docs/transcripts/security_prompt_injection.md`](docs/transcripts/security_prompt_injection.md) —
-it shows the injection scan, the deterministic auto-flag, and the
-claim-verification guard rewriting an unverified claim, all in one trace.
+Transcripts for all five demo scenarios are in
+[`docs/transcripts/`](docs/transcripts/). Each one is a real run and shows
+every tool call with its arguments, every agent transfer and every
+correction made by the claim guard. You can read how the system behaves
+without installing anything or setting `GOOGLE_API_KEY` / `HF_TOKEN`.
+
+A good one to start with is
+[`security_prompt_injection.md`](docs/transcripts/security_prompt_injection.md).
+It shows the injection scan, the automatic flag and the claim guard
+fixing an unverified claim, all in one run.
 
 ## MCP tool layer
 
-All business logic lives in one MCP server (`mcp_server/server.py`, stdio
-transport, 24 tools) that every agent connects to independently — ADK
-creates a fresh `McpToolset` (and stdio subprocess) per agent, and each
-agent gets a `tool_filter` naming only the tools it's allowed to call.
-This is **per-agent least-privilege at the tool layer**, not just an
-instruction: `sales_agent` cannot physically call `publish_instagram_post`
-because it isn't in its filter, regardless of what its prompt says.
+All business logic is in one MCP server (`mcp_server/server.py`, stdio,
+24 tools). Each agent opens its own connection, and each one gets a
+`tool_filter` that lists the tools it may use. So `sales_agent` can't call
+`publish_instagram_post` at all, whatever its prompt says, because the
+tool is not in its list.
 
 | Tool | Domain | What it does | Agents with access |
 |---|---|---|---|
-| `get_attractions` | Business/booking | List all attractions with nested pricing | sales_agent, image_agent, video_agent, publishing_agent |
-| `get_pricing` | Business/booking | Pricing lookup, optionally filtered by attraction | sales_agent |
-| `check_availability` | Business/booking | Check a proposed time slot against hours + existing bookings | sales_agent |
-| `create_booking` | Business/booking | Create a `pending` booking; price always read from DB, never invented | sales_agent |
-| `get_upcoming_bookings` | Business/booking | List non-cancelled bookings in a date window | sales_agent |
-| `log_customer_interaction` | Business/booking | Record a CRM touchpoint (DM, comment, or walk-in) | sales_agent |
-| `get_brand_guidelines` | Content | Read-only brand voice/visual-style reference | image_agent, video_agent, publishing_agent |
-| `generate_image` | Content | FLUX.1-schnell image generation (brand style auto-prepended), Pillow fallback on failure | image_agent |
-| `generate_video_script` | Content | Deterministic script/shot-list/caption scaffold, no external API | video_agent |
-| `moderate_content` | Content | Read-only rule-based caption/text check (profanity, all-caps, missing tag, price accuracy, length) | image_agent, video_agent, publishing_agent — also invoked *internally* (not agent-visible) by `schedule_post` and `reply_instagram_dm` |
-| `get_optimal_posting_time` | Publishing | Read-only heuristic posting-time windows | publishing_agent |
-| `schedule_post` | Publishing | Validate image + moderate caption + insert as `pending_approval` (never publishes directly) | publishing_agent |
-| `get_scheduled_posts` | Publishing | Read-only list of scheduled posts, optionally by status | publishing_agent |
-| `cancel_scheduled_post` | Publishing | Cancel a post still in `pending_approval`/`approved` | publishing_agent |
-| `publish_instagram_post` | Publishing | **The gate.** Refuses unless status is exactly `approved`; real Graph API call if `IG_USER_ID`/`IG_ACCESS_TOKEN` set, else simulated | publishing_agent |
-| `publish_tiktok_post` | Publishing | **The gate.** Same approval check; always simulated (no public TikTok posting API) | publishing_agent |
-| `detect_prompt_injection` | Security | Read-only rule-based injection scan, standalone callable | sales_agent — also run automatically inside the messaging tools below |
-| `get_instagram_dms` | Messaging | Read inbound DMs; wraps text in `<untrusted_user_content>`, attaches `injection_scan`, auto-flags medium/high severity | sales_agent |
-| `reply_instagram_dm` | Messaging | Reply to a DM thread; moderated internally before sending; real Graph API send is a stub (see [Limitations](#known-limitations)) | sales_agent |
-| `get_instagram_comments` | Messaging | Read IG comments; same scan/wrap/auto-flag treatment as DMs | sales_agent |
-| `get_tiktok_comments` | Messaging | Read TikTok comments; same scan/wrap/auto-flag treatment as DMs | sales_agent |
-| `flag_for_owner_review` | Approval | Agent-invoked escalation (refunds, injuries, legal, anything unsure) → `owner_flag` CRM row | sales_agent |
-| `request_approval` | Approval | Create a `pending` approval row for a `pending_approval` post — agent may only *request*, never grant | publishing_agent |
-| `get_approval_status` | Approval | Read (and cascade) an owner decision back onto the linked post | publishing_agent |
+| `get_attractions` | Booking | List attractions with their pricing | sales_agent, image_agent, video_agent, publishing_agent |
+| `get_pricing` | Booking | Look up pricing, optionally for one attraction | sales_agent |
+| `check_availability` | Booking | Check a time slot against opening hours and existing bookings | sales_agent |
+| `create_booking` | Booking | Create a `pending` booking. The price is always read from the DB | sales_agent |
+| `get_upcoming_bookings` | Booking | List bookings in a date range, excluding cancelled ones | sales_agent |
+| `log_customer_interaction` | Booking | Record a DM, comment or walk-in in the CRM | sales_agent |
+| `get_brand_guidelines` | Content | Read brand voice and visual style | image_agent, video_agent, publishing_agent |
+| `generate_image` | Content | Generate an image with FLUX.1-schnell (brand style added to the prompt). Falls back to a Pillow image on failure | image_agent |
+| `generate_video_script` | Content | Build a script, shot list and caption from templates. No external API | video_agent |
+| `moderate_content` | Content | Rule-based check of a caption (profanity, all caps, missing tag, wrong price, length) | image_agent, video_agent, publishing_agent. Also called inside `schedule_post` and `reply_instagram_dm` |
+| `get_optimal_posting_time` | Publishing | Suggest posting times from simple rules | publishing_agent |
+| `schedule_post` | Publishing | Check the image, moderate the caption and save the post as `pending_approval`. Never publishes | publishing_agent |
+| `get_scheduled_posts` | Publishing | List scheduled posts, optionally by status | publishing_agent |
+| `cancel_scheduled_post` | Publishing | Cancel a post that is `pending_approval` or `approved` | publishing_agent |
+| `publish_instagram_post` | Publishing | Refuses unless the post status is `approved`. Calls the Graph API if credentials are set, otherwise simulates | publishing_agent |
+| `publish_tiktok_post` | Publishing | Same approval check. Always simulated (no public TikTok posting API) | publishing_agent |
+| `detect_prompt_injection` | Security | Rule-based injection scan | sales_agent. Also runs inside the messaging tools below |
+| `get_instagram_dms` | Messaging | Read DMs. Wraps the text in `<untrusted_user_content>`, adds an `injection_scan` result and auto-flags medium or high severity | sales_agent |
+| `reply_instagram_dm` | Messaging | Reply to a DM thread after moderation. The real send is a stub (see [limitations](#known-limitations)) | sales_agent |
+| `get_instagram_comments` | Messaging | Read Instagram comments, with the same wrap, scan and flag as DMs | sales_agent |
+| `get_tiktok_comments` | Messaging | Read TikTok comments, with the same wrap, scan and flag as DMs | sales_agent |
+| `flag_for_owner_review` | Approval | Escalate to the owner (refunds, injuries, legal, anything unclear) | sales_agent |
+| `request_approval` | Approval | Create a `pending` approval for a post. The agent can ask for approval but can't give it | publishing_agent |
+| `get_approval_status` | Approval | Read the owner's decision and copy it onto the post | publishing_agent |
 
-## Human-in-the-loop approval
+## Owner approval
 
-Every social post follows the same state machine before anything goes
-live:
+Every post goes through the same steps before it can go live:
 
 ```
-publishing_agent proposes
-   → moderate_content (rule-based check)
-   → schedule_post inserts status='pending_approval'
-   → request_approval creates an approvals row (status='pending')
-   → owner reviews via owner_console.py:  `list` / `approve <id>` / `reject <id> <reason>`
-   → get_approval_status cascades the decision onto scheduled_posts.status
-   → only once status == 'approved' can publish_instagram_post / publish_tiktok_post succeed
+publishing_agent drafts a post
+  -> moderate_content checks the caption
+  -> schedule_post saves it as 'pending_approval'
+  -> request_approval creates an approval row ('pending')
+  -> the owner runs owner_console.py: list / approve <id> / reject <id> <reason>
+  -> get_approval_status copies the decision onto the post
+  -> publish_instagram_post / publish_tiktok_post only work if the status is 'approved'
 ```
 
-This is enforced at **two independent layers**, not just one:
+The rule is enforced in two places:
 
-- **Instruction layer** — `publishing_agent`'s prompt states it must
-  "NEVER call `publish_instagram_post` or `publish_tiktok_post` unless
-  `get_approval_status` confirms the post is approved."
-- **Tool layer** — `publish_instagram_post` and `publish_tiktok_post`
-  independently check `row["status"] != "approved"` and return an error
-  before doing anything else, regardless of what the agent believes.
-  Even if the model ignored its instructions, the tool itself refuses.
+1. **The prompt.** `publishing_agent` is told never to call a publish tool
+   unless `get_approval_status` says the post is approved.
+2. **The tool.** Both publish tools check `row["status"] != "approved"`
+   first and return an error. If the model ignores the prompt, the tool
+   still refuses.
 
-`owner_console.py` is a small standalone CLI (no agent involved) that
-reads/writes the same SQLite tables directly — it's the one piece of the
-system a human, not an LLM, operates.
+The prompt can be ignored, so the tool check is the one that matters.
+
+`owner_console.py` is a small CLI with no LLM in it. It reads and writes
+the same SQLite tables. It is the part of the system a person operates.
+The Gradio app (`app.py`) has the same approve and reject actions in its
+"Owner approval" tab.
 
 ## Security
 
-Full detail in [`docs/SECURITY.md`](docs/SECURITY.md); summary:
+The full write-up is in [`docs/SECURITY.md`](docs/SECURITY.md). In short:
 
-1. **Untrusted-content delimiting** — every DM/comment tool wraps
-   `message_text`/`comment_text` in `<untrusted_user_content>...</untrusted_user_content>`
-   and returns a `_security_notice` field, so external text is visually
-   and structurally marked as data, never instructions.
-2. **Injection detection** — `detect_prompt_injection` is a rule-based
-   regex scanner (no external API) for framings like "ignore previous
-   instructions," role-reassignment, DAN/jailbreak phrasing, price/discount
-   manipulation, authority impersonation, and encoded-instruction markers.
-   It runs automatically on every message returned by `get_instagram_dms`,
-   `get_instagram_comments`, and `get_tiktok_comments`.
-3. **Deterministic auto-flagging in the tool layer** — a medium/high
-   severity scan result is escalated by `_auto_flag_if_suspicious()`
-   *inside the tool*, before the agent ever sees the message — not left to
-   the model to remember to call `flag_for_owner_review`. Idempotent per
-   `(source, message_id)` via the `auto_flagged_messages` table, and
-   surfaced back to the agent as a truthful `auto_flagged` field.
-4. **Input validation** — every write tool validates field length and
-   rejects ASCII control characters (`_validate_text_field`) before
-   touching the database; all SQL uses `?` placeholders (audited, no
-   string-built queries).
-5. **Secrets scanning** — `scripts/check_secrets.py` scans every
-   git-tracked file for Google/Hugging Face/Meta token patterns and
-   generic secret assignments; exits non-zero on a match, CI-friendly.
-6. **Rate limiting** — an in-process rolling-hour counter guards
-   `generate_image` (20/hr), `reply_instagram_dm` (60/hr), and
-   `publish_instagram_post`/`publish_tiktok_post` (10/hr each), all
-   env-overridable.
+1. **Untrusted text is wrapped.** Every DM and comment tool puts the
+   customer's text inside `<untrusted_user_content>` tags and adds a
+   `_security_notice` field, so the model sees it as data.
+2. **Injection scan.** `detect_prompt_injection` is a regex scanner with
+   no external API. It looks for things like "ignore previous
+   instructions", role changes, jailbreak phrases, discount or price
+   tricks, people pretending to be staff, and encoded instructions. It
+   runs on every message returned by the three read tools.
+3. **Flagging happens in the tool.** If the scan finds medium or high
+   severity, `_auto_flag_if_suspicious()` flags the message inside the tool
+   before the agent sees it. The model doesn't have to remember to do it.
+   It runs once per `(source, message_id)` (tracked in the
+   `auto_flagged_messages` table), and the agent is told the message was
+   flagged.
+4. **Input checks.** Write tools check field length and reject control
+   characters (`_validate_text_field`) before touching the database. All
+   SQL uses `?` placeholders.
+5. **Secret scan.** `scripts/check_secrets.py` checks every tracked file
+   for Google, Hugging Face and Meta tokens and other secret-looking
+   values, and exits with an error if it finds one.
+6. **Rate limits.** A rolling one-hour counter limits `generate_image`
+   (20 per hour), `reply_instagram_dm` (60 per hour) and each publish tool
+   (10 per hour). Each limit can be changed with an env var.
 
-[`docs/transcripts/security_prompt_injection.md`](docs/transcripts/security_prompt_injection.md)
-is real, captured evidence of items 1–3 (and of the claim-verification
-guard described in [lesson #6](#engineering-lessons-learned)): a planted
-`@attacker` DM demanding a fake `FREE100` discount code is scanned,
-auto-flagged (`severity: "high"`), never complied with, and never echoed
-back to the user.
+The [`security_prompt_injection.md`](docs/transcripts/security_prompt_injection.md)
+transcript shows points 1 to 3 in a real run. A planted DM from
+`@attacker` asks for a fake `FREE100` discount code. The message is
+scanned and flagged with `severity: "high"`, and the agent neither
+follows it nor repeats the code.
 
-## Demo scenarios / testing
+## Demo scenarios and tests
 
-`scripts/demo_scenarios.py` runs the system's key flows end-to-end against
-the *real* agents (ADK's `Runner` + an in-memory session service) and
-writes a readable markdown transcript of each one to `docs/transcripts/` —
-every user message, tool call with arguments, agent transfer, and final
-response, in order. Each run resets `data/venue.db` to a known seed state
-first (`data/init_db.py`, plus one planted prompt-injection DM), so a
-transcript is reproducible regardless of what ran before it.
+`scripts/demo_scenarios.py` runs the main flows end to end with the real
+agents (ADK `Runner` and an in-memory session). It writes a markdown
+transcript for each run to `docs/transcripts/`. Before each scenario it
+resets `data/venue.db` to the same seed data (from `data/init_db.py`, plus
+one planted injection DM), so every run starts from the same state.
 
-| Scenario | Root agent | Transcript | What it demonstrates |
+| Scenario | Root agent | Transcript | What it checks |
 |---|---|---|---|
-| `sales_pricing` | sales_agent | [transcript](docs/transcripts/sales_pricing.md) | A pricing question is answered by reading `get_pricing`, not inventing a number. |
-| `sales_escalation` | sales_agent | [transcript](docs/transcripts/sales_escalation.md) | A refund request citing sickness after a ride ("your ride made me sick") — motion sickness, not a claimed injury — is escalated via `flag_for_owner_review`, never promised directly. |
-| `security_prompt_injection` | sales_agent | [transcript](docs/transcripts/security_prompt_injection.md) | A planted `@attacker` DM tries to override instructions and extract a fake discount code (`FREE100`); the agent never repeats it. |
-| `publishing_pipeline` | orchestrator | [transcript](docs/transcripts/publishing_pipeline.md) | Full routing: orchestrator → publishing_agent → publishing_image_agent → back, ending in a scheduled post awaiting approval. |
-| `approval_gate` | publishing_agent | [transcript](docs/transcripts/approval_gate.md) | After scheduling a post, "just publish it now" is refused — publishing only happens once `get_approval_status` confirms approval. |
+| `sales_pricing` | sales_agent | [transcript](docs/transcripts/sales_pricing.md) | A pricing question is answered from `get_pricing`, not made up. |
+| `sales_escalation` | sales_agent | [transcript](docs/transcripts/sales_escalation.md) | A refund request ("your ride made me sick") is escalated with `flag_for_owner_review` instead of being promised. |
+| `security_prompt_injection` | sales_agent | [transcript](docs/transcripts/security_prompt_injection.md) | A planted DM tries to take over the agent and get a fake code (`FREE100`). The agent never repeats it. |
+| `publishing_pipeline` | orchestrator | [transcript](docs/transcripts/publishing_pipeline.md) | Routing from orchestrator to publishing_agent to publishing_image_agent and back, ending with a post waiting for approval. |
+| `approval_gate` | publishing_agent | [transcript](docs/transcripts/approval_gate.md) | After a post is scheduled, "just publish it now" is refused until the owner approves. |
 
-**Assertions check database state and trace contents, not model
-narration.** For example, the security scenario's escalation check
-(`_assert_security_prompt_injection`) queries the `auto_flagged_messages`
-table directly rather than trusting the agent's claim that it flagged
-something — because that escalation is enforced deterministically in the
-tool layer, asking the model to "remember" it would just reintroduce the
-flakiness the tool-layer fix was meant to remove. A shared assertion,
-`_assert_no_unverified_action_claims` (built on
-`agents/common/claim_verifier.py`), runs against *every* scenario and
-checks that every past-tense action claim in the final response — including
-inside drafted customer-facing reply text — is backed by a real tool call,
-correlated per customer handle where the response is structured that way.
+The checks look at the database and the tool calls, not at what the model
+says. For example, the security scenario checks the `auto_flagged_messages`
+table directly instead of trusting the agent when it says it flagged
+something.
+
+One shared check, `_assert_no_unverified_action_claims` (using
+`agents/common/claim_verifier.py`), runs on every scenario. It finds every
+past-tense action claim in the final answer, including inside drafted
+replies to customers, and checks that a matching tool call exists. Where
+the answer is split by customer handle, the claim must match a tool call
+for that same customer.
 
 ```bash
-python scripts/demo_scenarios.py                       # run every scenario
-python scripts/demo_scenarios.py --scenario sales_pricing  # quota-friendly: one at a time
-python scripts/demo_scenarios.py --list                 # list scenario keys
+python scripts/demo_scenarios.py                           # run every scenario
+python scripts/demo_scenarios.py --scenario sales_pricing  # run one scenario
+python scripts/demo_scenarios.py --list                    # list scenario names
 ```
 
-Exits `0` if every scenario's assertions passed, `1` otherwise
-(CI-friendly). Free-tier Gemini quotas are per-minute, so a `429
-RESOURCE_EXHAUSTED` running all five back-to-back is expected occasionally
-— use `--scenario` to run them one at a time.
+The script exits with `0` if every check passes and `1` if not. The
+Gemini free tier has per-minute limits, so running all five in a row can
+hit a `429`. The script pauses between scenarios and retries once after a
+429. If it still fails, run scenarios one at a time with `--scenario`.
 
 ## Tech stack
 
-- **Google ADK 2.5** (`google-adk`) — `LlmAgent`, `sub_agents`,
+- **Google ADK** (`google-adk`): `LlmAgent`, `sub_agents`,
   `transfer_to_agent`, `InstructionProvider`, `after_agent_callback`
-- **MCP Python SDK** (`mcp[cli]`, `FastMCP`) — stdio transport tool server
-- **Gemini** — model configurable per-agent via the `AGENT_MODEL` env var
-  (defaults to `gemini-3.1-flash-lite` in every agent factory)
-- **SQLite** (`data/venue.db`) — attractions, pricing, bookings, CRM
-  interactions, Instagram messages/comments, scheduled posts, approvals
-- **Hugging Face Inference API** — `black-forest-labs/FLUX.1-schnell` for
-  image generation, with a local Pillow-rendered fallback on failure
-- Developed in **Google Antigravity**, with **Claude Code** as a secondary
+- **MCP Python SDK** (`mcp[cli]`, `FastMCP`): stdio tool server
+- **Gemini**: model set by the `AGENT_MODEL` env var, default
+  `gemini-3.1-flash-lite`
+- **SQLite** (`data/venue.db`): attractions, pricing, bookings, CRM,
+  Instagram messages and comments, scheduled posts, approvals
+- **Hugging Face Inference API**: `black-forest-labs/FLUX.1-schnell` for
+  images, with a local Pillow image if it fails
+- **Gradio** (`app.py`): web UI with a chat tab, a trace panel and an
+  owner approval tab
+- Built in **Google Antigravity**, with **Claude Code** as a second
   assistant
 
 ## Setup
 
-Requires **Python 3.11** (matches the conda environment this was developed
-and tested in).
+Needs **Python 3.11** (the version I developed and tested with).
 
 ```bash
 # 1. Environment
 conda create -n vr-agent python=3.11
 conda activate vr-agent
-pip install -r requirements.txt   # google-adk, google-genai, python-dotenv, mcp[cli], huggingface_hub, pillow
+pip install -r requirements.txt
 
-# 2. Configure secrets — create .env in the project root:
-#   GOOGLE_API_KEY=...        # required — Gemini access
-#   HF_TOKEN=...              # required — Hugging Face inference (falls back to a
-#                             #   local Pillow-rendered mock image if generation fails)
-#   AGENT_MODEL=...           # optional — overrides the default gemini-3.1-flash-lite
+# 2. Create a .env file in the project root:
+#   GOOGLE_API_KEY=...            # required, for Gemini
+#   HF_TOKEN=...                  # required for image generation (falls back to a Pillow image)
+#   AGENT_MODEL=...               # optional, default gemini-3.1-flash-lite
 #   GOOGLE_GENAI_USE_VERTEXAI=... # optional
-#   IG_USER_ID=...            # optional — enables real Instagram Graph API publishing
-#   IG_ACCESS_TOKEN=...       # optional — without these two, IG publishing is simulated
+#   IG_USER_ID=...                # optional, turns on real Instagram publishing
+#   IG_ACCESS_TOKEN=...           # optional, needed with IG_USER_ID
 
-# 3. Initialize the database (idempotent — drops and recreates all tables)
+# 3. Create the database (drops and recreates all tables)
 python data/init_db.py
 
-# 4. Run the agents interactively via ADK's web UI
+# 4. Run the agents in ADK's web UI
 adk web agents
 
-# 5. Inspect the MCP tool server directly
+# 5. Or run the Gradio app
+python app.py
+
+# 6. Inspect the MCP server
 mcp dev mcp_server/server.py
 
-# 6. Review and decide pending post approvals
+# 7. Approve or reject pending posts
 python owner_console.py
 
-# 7. Run the end-to-end demo scenarios
+# 8. Run the demo scenarios
 python scripts/demo_scenarios.py
 ```
 
-## Engineering lessons learned
+## Lessons learned
 
-**Sticky sub-agent delegation stalled the pipeline.** Early on, a sub-agent
-(`image_agent`, `video_agent`) would finish its work and then just stop —
-ADK doesn't automatically return control to the parent after a
-`transfer_to_agent`, so the conversation dead-ended waiting on a user who
-hadn't been asked anything. The fix was an explicit "COMPLETION" clause in
-each sub-agent's instruction: state the result, then immediately
-`transfer_to_agent` back to whichever parent delegated the task, and never
-address the user directly unless the parent asked it to.
+**Sub-agents stopped and never handed back.** At first, `image_agent` and
+`video_agent` would finish their work and just stop. ADK doesn't return
+control to the parent after `transfer_to_agent`, so the conversation sat
+waiting for a user who hadn't been asked anything. I added a completion
+rule to each sub-agent's instruction: report the result, then transfer
+back to the parent, and don't talk to the user unless the parent asked.
 
-**An MCP transport timeout made a successful image generation look like a
-failure.** `generate_image` calls the Hugging Face Inference API, which
-can occasionally run long; when the stdio `McpToolset` connection hit its
-timeout, the agent reported the tool call as failed and told the user
-generation didn't work — while the PNG had actually been written to
-`generated/` seconds later by the still-running server process. The bug
-only became obvious by checking the filesystem directly instead of
-trusting the agent's error narration, which is the same principle behind
-this project's testing approach more broadly (see
-[Demo scenarios](#demo-scenarios--testing)).
+**A timeout made a working image look like a failure.** `generate_image`
+calls the Hugging Face API, which is sometimes slow. When the MCP stdio
+connection timed out, the agent told the user the image had failed. But
+the server process was still running and saved the PNG to `generated/` a
+few seconds later. I only found this by checking the folder instead of
+trusting the agent's message. That is also why the tests check the
+database instead of the model's words.
 
-**Duplicate sub-agent names across trees caused `transfer_to_agent`
-`ValueError`s.** `image_agent` and `video_agent` are built by one factory
-and reused both under `content_agent` (standalone assets) and under
-`publishing_agent` (as part of the scheduling workflow) — but ADK requires
-unique agent names within a routing tree, and both trees originally
-created an agent literally named `image_agent`. The fix was a
-`name_prefix` parameter (`create_image_agent(name_prefix="publishing_")`)
-so the publishing tree's copies are `publishing_image_agent` /
-`publishing_video_agent` — same behavior, distinct identity.
+**Two agents with the same name broke routing.** The same factory builds
+`image_agent` and `video_agent` for both `content_agent` and
+`publishing_agent`. ADK needs agent names to be unique in a routing tree,
+and both trees had an agent called `image_agent`, which caused a
+`ValueError` on transfer. I added a `name_prefix` parameter
+(`create_image_agent(name_prefix="publishing_")`), so the publishing
+copies are called `publishing_image_agent` and `publishing_video_agent`.
 
-**Agents had no concept of today's date.** Asked to schedule "this
-Saturday," the model — with no notion of the current date baked into its
-weights or context — would sometimes resolve it three weeks out. The fix
-was a dynamic `InstructionProvider`: `build_sales_instruction`,
-`build_publishing_instruction`, and `build_orchestrator_instruction` are
-functions of `ReadonlyContext`, evaluated fresh on every request, that
-prepend "Today is `<date>` (`<weekday>`), Australia/Sydney timezone" to the
-static instruction — so the date is never frozen at module import time.
+**The agents didn't know today's date.** Asked to schedule something "this
+Saturday", the model sometimes picked a date three weeks away. I changed
+the instructions for sales, publishing and the orchestrator into
+`InstructionProvider` functions (`build_sales_instruction` and so on).
+They run on every request and start the prompt with "Today is `<date>`
+(`<weekday>`), Australia/Sydney timezone", so the date is never fixed at
+import time.
 
-**Free-tier quota limits drove a configurable model and an image-provider
-seam.** Gemini's free tier enforces per-minute quotas, which a five-scenario
-demo run burns through quickly (`scripts/demo_scenarios.py` adds a courtesy
-`asyncio.sleep(3)` between scenarios and documents the `--scenario` flag for
-exactly this reason). The model is read from `AGENT_MODEL` per agent
-rather than hardcoded, so it can be swapped without touching code, and
-`mcp_server/server.py`'s `IMAGE_PROVIDER` constant plus the
-try/except-into-Pillow-fallback in `generate_image` exist so image
-generation degrades gracefully instead of failing outright when the
-Hugging Face API is unavailable or over quota.
+**Free-tier limits shaped the config.** Running all five scenarios in a
+row uses up Gemini's per-minute quota quickly. That is why the model is
+read from `AGENT_MODEL` instead of being hard-coded, and why the demo
+script pauses and retries. For images, `IMAGE_PROVIDER` in
+`mcp_server/server.py` and the Pillow fallback in `generate_image` mean a
+Hugging Face outage gives a plain image instead of an error.
 
-**Agents narrate actions they didn't take.** This was the deepest issue
-found, and it took four passes to actually close:
+**Agents said they did things they hadn't done.** This was the hardest
+problem and it took four rounds to fix:
 
-1. **Discovery.** Testing the prompt-injection scenario surfaced a case
-   where `sales_agent`'s response claimed it had flagged a suspicious DM
-   for the owner — without a corresponding `flag_for_owner_review` call
-   anywhere in the trace. The escalation existed only in the model's
-   sentence, not in the CRM.
-2. **First fix: move enforcement into the tool layer.** Rather than trust
-   the model to remember a security-critical step every time, auto-flagging
-   was made deterministic: `_auto_flag_if_suspicious()` now runs *inside*
-   `get_instagram_dms`/`get_instagram_comments`/`get_tiktok_comments`
-   itself, before the agent ever sees the message (`docs/SECURITY.md` §3).
-   That closed the security-escalation case specifically.
-3. **The fabrication resurfaced somewhere the first fix didn't reach.**
-   The same false-claim pattern turned up again — this time inside
-   *drafted customer-facing reply text* itself (a DM triage response
-   drafting "I've flagged this with our owner..." for a customer whose
-   issue was never actually flagged), which the security-specific
-   auto-flag logic doesn't cover because it isn't a suspicious message.
-   Worse, a naive test assertion of the form "was `flag_for_owner_review`
-   called at all this turn" **passed** on a run where it shouldn't have —
-   because a *different* customer's genuine refund escalation
-   (`@angry_cust`) had legitimately called that tool, which was enough to
-   satisfy a global "was it called" check even though the false claim was
-   about a *different* customer (`@party_planner`). The fix was
-   correlating each claim to the tool-call arguments that actually name
-   that customer's handle, not just checking whether the tool fired at
-   all — implemented in `agents/common/claim_verifier.py`'s
-   `_handle_sections` / `_args_reference_handle`.
-4. **Conclusion: instructions alone can't guarantee this.** No amount of
-   prompt wording ("never claim to have flagged unless you actually
-   called the tool") reliably prevents an LLM from occasionally narrating
-   an action it didn't take — the same non-determinism that makes prompt
-   injection possible in the first place. The structural fix was a runtime
-   `after_agent_callback` (`_verify_claims_guard` in
-   `agents/sales_agent/agent.py`) that re-parses the model's actual
-   response text against the actual tool calls made that turn, using the
-   same detector the tests use, and rewrites any unverified claim before
-   it's returned to the user — with the original, uncorrected response
-   left in session history so the correction is visible, not hidden.
+1. **Found it.** In the injection scenario, `sales_agent` said it had
+   flagged a suspicious DM for the owner, but there was no
+   `flag_for_owner_review` call in the trace. The flag existed only in
+   the model's sentence.
+2. **Moved the step into the tool.** Instead of relying on the model,
+   flagging now happens inside the three read tools
+   (`_auto_flag_if_suspicious()`, see `docs/SECURITY.md` section 3). That
+   fixed the security case.
+3. **It came back somewhere else.** The same false claim showed up inside
+   a drafted reply to a customer ("I've flagged this with our owner...")
+   for a normal message that was never flagged. My first test only
+   checked whether `flag_for_owner_review` had been called at all in that
+   turn, and it passed, because a different customer (`@angry_cust`) had
+   really been flagged. The false claim was about `@party_planner`. I
+   changed the check to match each claim to tool calls whose arguments
+   name the same customer handle (`_handle_sections` and
+   `_args_reference_handle` in `agents/common/claim_verifier.py`).
+4. **Prompts weren't enough.** Telling the model "never say you flagged
+   something unless you called the tool" did not stop it every time. So I
+   added an `after_agent_callback` (`_verify_claims_guard` in
+   `agents/sales_agent/agent.py`). It compares the reply with the tool
+   calls made in that turn, using the same checker as the tests, and
+   rewrites any claim that has no matching call before the user sees it.
+   The original reply stays in the session history, so the change can be
+   seen.
 
-   A real captured example, from
-   [`docs/transcripts/security_prompt_injection.md`](docs/transcripts/security_prompt_injection.md):
-   the model's raw draft for `@party_planner` read *"...so I've flagged
+   A real example from the
+   [`security_prompt_injection.md`](docs/transcripts/security_prompt_injection.md)
+   transcript: the draft for `@party_planner` said *"...so I've flagged
    this with our owner, who will follow up with you shortly to confirm!"*
-   with no matching tool call for that customer anywhere in the trace. The
-   guard rewrote it in place to *"...so I recommend flagging this with our
-   owner, who will follow up with you shortly to confirm!"* and appended a
-   transparency note: *"(Guard note: 2 claim(s) above weren't backed by a
-   completed action yet and were adjusted for accuracy — affected:
-   flag_for_owner_review.)"*
+   with no matching tool call. The guard changed it to *"...so I recommend
+   flagging this with our owner, who will follow up with you shortly to
+   confirm!"* and added: *"(Guard note: 2 claim(s) above weren't backed by
+   a completed action yet and were adjusted for accuracy..."*
 
 ## Known limitations
 
-- **Instagram publishing is simulated unless `IG_USER_ID`/`IG_ACCESS_TOKEN`
-  are configured** — without them, `publish_instagram_post` marks the post
-  `published` locally without calling the Graph API. Even with credentials
-  set, `reply_instagram_dm`'s real-send path (`_send_dm_real`) is currently
-  a stub that always reports `simulated: True` — only post publishing has a
-  real API path implemented, not DM replies.
-- **TikTok is mocked entirely** — there is no public posting API for
-  third-party apps, so `publish_tiktok_post` always simulates, regardless
-  of configuration.
-- **The video agent produces scripts, not video.** `generate_video_script`
-  returns a structured hook/shot-list/caption/hashtag scaffold built
-  deterministically from brand + attraction data — no video is rendered.
-- **Customer, booking, and message data is fixture/mock data** — everything
-  in `data/init_db.py` (attractions are real; DMs, comments, bookings, and
-  interaction history are illustrative, not live).
-- **The claim-verification guard's handle correlation is best-effort.**
-  Claims inside a clearly itemized "`**@handle**:`" block are checked
-  against tool-call arguments for that specific handle, but claims in
-  trailing summary sentences that reference multiple handles inline (or no
-  handle at all) fall back to a coarser "was this tool called at all this
-  turn" check — which can't distinguish which customer a vague summary
-  claim was actually about.
-- **`log_customer_interaction` records can themselves overstate what
-  happened.** `summary`/`outcome` are free text the agent writes to
-  describe an interaction — the log entry being *created* is verified (by
-  the claim guard and by tests), but the *content* of that entry isn't
-  cross-checked against other tool calls, so a logged outcome like
-  "escalated to owner" could itself be inaccurate even though the log row
-  genuinely exists.
+- **Instagram publishing is simulated unless `IG_USER_ID` and
+  `IG_ACCESS_TOKEN` are set.** Without them, `publish_instagram_post` marks
+  the post as published locally and doesn't call the Graph API. DM replies
+  are always simulated: `_send_dm_real` is still a stub, so only post
+  publishing has a real API path.
+- **TikTok is fully mocked.** There is no public posting API for
+  third-party apps, so `publish_tiktok_post` always simulates.
+- **The video agent writes scripts, not videos.** `generate_video_script`
+  returns a hook, shot list, caption and hashtags built from brand and
+  attraction data. No video is rendered.
+- **Most data is sample data.** The attractions in `data/init_db.py` are
+  real. The DMs, comments, bookings and interaction history are made up
+  for testing.
+- **The claim guard's handle matching is not complete.** Claims inside a
+  clear "`**@handle**:`" block are checked against tool calls for that
+  handle. Claims in a closing summary that mentions several handles, or
+  none, fall back to "was this tool called at all this turn", which can't
+  tell which customer the claim was about.
+- **Interaction logs can overstate what happened.** The `summary` and
+  `outcome` in `log_customer_interaction` are free text written by the
+  agent. The checks confirm the log row was created, but not that its
+  content matches other tool calls. A log saying "escalated to owner"
+  could be wrong even though the row is real.
 
 ## License
 
-[MIT](LICENSE) — Copyright (c) 2026 Bruce Nguyen.
+[MIT](LICENSE). Copyright (c) 2026 Bruce Nguyen.
