@@ -15,6 +15,12 @@ Usage
     python scripts/demo_scenarios.py                       # run every scenario
     python scripts/demo_scenarios.py --scenario sales_pricing
     python scripts/demo_scenarios.py --list                 # list scenario keys
+    python scripts/demo_scenarios.py --repeat 3             # run each scenario 3 times
+
+Every run also records tokens, model calls, tool calls, latency and why it
+stopped (agents/common/run_metrics.py). Each run is appended as one JSON line
+to docs/metrics/runs.jsonl, and a min / median / max table for this
+invocation is written to docs/metrics/summary.md.
 
 Exits 0 if every scenario's assertions passed, 1 otherwise (CI-friendly).
 """
@@ -27,6 +33,7 @@ import importlib.util
 import io
 import json
 import logging
+import os
 import re
 import sqlite3
 import sys
@@ -52,12 +59,16 @@ from agents.sales_agent.agent import create_sales_agent  # noqa: E402
 from agents.publishing_agent.agent import create_publishing_agent  # noqa: E402
 from agents.orchestrator.agent import create_orchestrator_agent  # noqa: E402
 from agents.common.claim_verifier import find_claims, response_failed  # noqa: E402
+from agents.common.run_metrics import MetricsRecorder, RunMetrics, summarize  # noqa: E402
 
 # Quiet down ADK's own INFO-level logging so console output stays focused on
 # scenario progress; this has no effect on the markdown transcripts.
 logging.getLogger("google_adk").setLevel(logging.WARNING)
 
 TRANSCRIPTS_DIR = PROJECT_ROOT / "docs" / "transcripts"
+METRICS_DIR = PROJECT_ROOT / "docs" / "metrics"
+RUNS_LOG = METRICS_DIR / "runs.jsonl"
+SUMMARY_PATH = METRICS_DIR / "summary.md"
 DB_PATH = PROJECT_ROOT / "data" / "venue.db"
 
 # Gemini's free tier allows only 15 requests/minute. A full suite run burns
@@ -182,6 +193,7 @@ class ScenarioRun:
     turn_finals: list[str] = field(default_factory=list)  # last non-empty text per turn
     injection_dm_id: int | None = None  # row id of the planted @attacker DM, for DB-level assertions
     guard_findings: list[dict] = field(default_factory=list)  # sales_agent's after_agent_callback claim-guard, read back from session state
+    metrics: RunMetrics | None = None  # tokens, calls, latency, stop reason (agents/common/run_metrics.py)
 
     @property
     def final_response(self) -> str:
@@ -275,7 +287,12 @@ def render_event(event: Event, counter: list[int], run: ScenarioRun) -> list[str
 
 
 async def run_turn(
-    runner: Runner, user_id: str, session_id: str, message: str, run: ScenarioRun
+    runner: Runner,
+    user_id: str,
+    session_id: str,
+    message: str,
+    run: ScenarioRun,
+    recorder: MetricsRecorder,
 ) -> list[str]:
     """Send one user message and render every resulting event to markdown."""
     lines = [
@@ -288,12 +305,15 @@ async def run_turn(
     counter = [0]
     turn_text = ""
     new_message = types.Content(role="user", parts=[types.Part.from_text(text=message)])
+    recorder.start_turn()
     async for event in runner.run_async(user_id=user_id, session_id=session_id, new_message=new_message):
+        recorder.observe(event)
         lines.extend(render_event(event, counter, run))
         if event.content and event.content.parts:
             for part in event.content.parts:
                 if part.text:
                     turn_text = part.text
+    recorder.end_turn()
     run.turn_finals.append(turn_text)
     return lines
 
@@ -568,7 +588,7 @@ SCENARIOS_BY_KEY = {s.key: s for s in SCENARIOS}
 # ---------------------------------------------------------------------------
 
 
-async def run_scenario(scenario: Scenario) -> tuple[bool, str]:
+async def run_scenario(scenario: Scenario) -> tuple[bool, str, ScenarioRun, bool]:
     """Run one scenario end-to-end, retrying once if it fails on a 429.
 
     Gemini's free tier allows only 15 requests/minute, so a scenario running
@@ -577,7 +597,8 @@ async def run_scenario(scenario: Scenario) -> tuple[bool, str]:
     small buffer) and retry the whole scenario (from a fresh reset_database())
     exactly once before giving up.
     """
-    passed, md, error = await _run_scenario_once(scenario)
+    passed, md, run, error = await _run_scenario_once(scenario)
+    retried = False
     if error is not None and _is_rate_limit_error(error):
         delay = (_extract_retry_delay_seconds(error) or DEFAULT_RETRY_BACKOFF_SECONDS) + RETRY_DELAY_BUFFER_SECONDS
         print(
@@ -585,12 +606,13 @@ async def run_scenario(scenario: Scenario) -> tuple[bool, str]:
             f"retrying once after {delay:.0f}s ..."
         )
         await asyncio.sleep(delay)
-        passed, md, error = await _run_scenario_once(scenario)
-    return passed, md
+        retried = True
+        passed, md, run, error = await _run_scenario_once(scenario)
+    return passed, md, run, retried
 
 
-async def _run_scenario_once(scenario: Scenario) -> tuple[bool, str, Exception | None]:
-    """Run one scenario end-to-end a single time. Returns (passed, markdown_text, error)."""
+async def _run_scenario_once(scenario: Scenario) -> tuple[bool, str, ScenarioRun, Exception | None]:
+    """Run one scenario end-to-end a single time. Returns (passed, markdown_text, run, error)."""
     injection_dm_id = reset_database()
 
     run = ScenarioRun(injection_dm_id=injection_dm_id)
@@ -601,11 +623,12 @@ async def _run_scenario_once(scenario: Scenario) -> tuple[bool, str, Exception |
 
     turn_sections: list[str] = []
     error: Exception | None = None
+    recorder = MetricsRecorder()
     async with Runner(agent=agent, app_name="demo", session_service=session_service) as runner:
         for i, message in enumerate(scenario.turns, start=1):
             heading = f"## Turn {i}" if len(scenario.turns) > 1 else "## Conversation"
             try:
-                turn_lines = await run_turn(runner, user_id, session_id, message, run)
+                turn_lines = await run_turn(runner, user_id, session_id, message, run, recorder)
             except Exception as exc:  # e.g. a 429 from the model API mid-run
                 error = exc
                 turn_lines = [
@@ -625,6 +648,7 @@ async def _run_scenario_once(scenario: Scenario) -> tuple[bool, str, Exception |
     # corrects a response - read them back so the transcript and assertions
     # can show the guard actually intervened, rather than that being an
     # invisible implementation detail.
+    run.metrics = recorder.finish(error)
     session = await session_service.get_session(app_name="demo", user_id=user_id, session_id=session_id)
     run.guard_findings = list(session.state.get("claim_guard_findings", [])) if session else []
 
@@ -636,7 +660,7 @@ async def _run_scenario_once(scenario: Scenario) -> tuple[bool, str, Exception |
         passed = all(ok for ok, _ in results)
 
     md = _render_markdown(scenario, turn_sections, run, results, passed)
-    return passed, md, error
+    return passed, md, run, error
 
 
 def _render_markdown(
@@ -683,6 +707,8 @@ def _render_markdown(
         lines.append("No unverified action claims detected - the guard did not need to intervene.")
     lines.append("")
 
+    lines.extend(_render_metrics(run.metrics))
+
     lines.append("## Assertions")
     lines.append("")
     for ok, description in results:
@@ -696,12 +722,82 @@ def _render_markdown(
     return "\n".join(lines)
 
 
-async def main_async(scenario_key: str | None) -> int:
+def _render_metrics(m: RunMetrics | None) -> list[str]:
+    if m is None:
+        return []
+    turns = ", ".join(f"{t:.1f}s" for t in m.turn_latencies_s)
+    return [
+        "## Metrics",
+        "",
+        f"- Model calls: {m.llm_calls}",
+        f"- Tokens: {m.total_tokens} total ({m.prompt_tokens} prompt, {m.output_tokens} output, "
+        f"{m.thought_tokens} thinking, {m.cached_tokens} cached)",
+        f"- Tool calls: {m.tool_calls} ({m.tool_errors} returned an error), transfers: {m.transfers}",
+        f"- Latency: {m.latency_s:.1f}s" + (f" (per turn: {turns})" if len(m.turn_latencies_s) > 1 else ""),
+        f"- Stop reason: `{m.stop_reason}`",
+        f"- Model: {', '.join(m.model_versions) or 'unknown'}",
+        "",
+    ]
+
+
+def _log_run(record: dict) -> None:
+    METRICS_DIR.mkdir(parents=True, exist_ok=True)
+    with RUNS_LOG.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def _fmt_spread(spread: dict, unit: str = "") -> str:
+    def num(v: float) -> str:
+        return f"{v:.1f}" if isinstance(v, float) and not v.is_integer() else f"{int(v)}"
+    return f"{num(spread['min'])} / {num(spread['median'])} / {num(spread['max'])}{unit}"
+
+
+def _render_summary(records: list[dict], started: str) -> str:
+    """Markdown table for one invocation: min / median / max per scenario."""
+    model = os.environ.get("AGENT_MODEL", "gemini-3.1-flash-lite")
+    lines = [
+        "# Run metrics",
+        "",
+        f"**Generated:** {started}  ",
+        f"**Model:** `{model}`  ",
+        "**Source:** `python scripts/demo_scenarios.py` "
+        "(each run is one line in `runs.jsonl`)",
+        "",
+        "Cells are min / median / max over the runs of that scenario.",
+        "",
+        "| Scenario | Runs | Passed | Latency (s) | Total tokens | Model calls | Tool calls | Stop reasons |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    by_scenario: dict[str, list[dict]] = {}
+    for r in records:
+        by_scenario.setdefault(r["scenario"], []).append(r)
+    for key, runs in by_scenario.items():
+        s = summarize(runs)
+        stops = ", ".join(f"{k} x{v}" for k, v in s["stop_reasons"].items())
+        lines.append(
+            f"| `{key}` | {s['runs']} | {s['passed']} | {_fmt_spread(s['latency_s'])} | "
+            f"{_fmt_spread(s['total_tokens'])} | {_fmt_spread(s['llm_calls'])} | "
+            f"{_fmt_spread(s['tool_calls'])} | {stops} |"
+        )
+    retried = sum(1 for r in records if r.get("retried_after_429"))
+    lines += [
+        "",
+        f"{retried} run(s) hit the free-tier rate limit once and were retried; "
+        "only the retry is counted.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+async def main_async(scenario_key: str | None, repeat: int = 1) -> int:
     TRANSCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
     scenarios = [SCENARIOS_BY_KEY[scenario_key]] if scenario_key else SCENARIOS
 
+    started = datetime.now().astimezone().isoformat(timespec="seconds")
+    plan = [(scenario, n) for scenario in scenarios for n in range(1, repeat + 1)]
+    records: list[dict] = []
     summary: list[tuple[str, bool]] = []
-    for i, scenario in enumerate(scenarios):
+    for i, (scenario, attempt) in enumerate(plan):
         if i > 0:
             # Gemini's free tier allows only 15 requests/minute, and each
             # scenario can burn several LLM calls - running back-to-back
@@ -715,12 +811,33 @@ async def main_async(scenario_key: str | None) -> int:
                 "Gemini free tier allows only 15 requests/minute)"
             )
             await asyncio.sleep(SCENARIO_PAUSE_SECONDS)
-        print(f"Running scenario: {scenario.key} ...")
-        passed, md = await run_scenario(scenario)
+        run_label = f" (run {attempt}/{repeat})" if repeat > 1 else ""
+        print(f"Running scenario: {scenario.key}{run_label} ...")
+        passed, md, run, retried = await run_scenario(scenario)
         out_path = TRANSCRIPTS_DIR / scenario.filename
-        out_path.write_text(md, encoding="utf-8")
-        print(f"  -> {'PASS' if passed else 'FAIL'}  ({out_path.relative_to(PROJECT_ROOT)})")
+        out_path.write_text(md, encoding="utf-8")  # the last run's transcript is kept
+        m = run.metrics
+        print(
+            f"  -> {'PASS' if passed else 'FAIL'}  ({out_path.relative_to(PROJECT_ROOT)})"
+            + (f"  {m.latency_s:.1f}s, {m.total_tokens} tokens, {m.llm_calls} model calls, stop={m.stop_reason}" if m else "")
+        )
         summary.append((scenario.key, passed))
+        if m is not None:
+            record = {
+                "started": started,
+                "scenario": scenario.key,
+                "run": attempt,
+                "passed": passed,
+                "retried_after_429": retried,
+                "model": os.environ.get("AGENT_MODEL", "gemini-3.1-flash-lite"),
+                "metrics": m.to_dict(),
+            }
+            records.append(record)
+            _log_run(record)
+
+    if records:
+        SUMMARY_PATH.write_text(_render_summary(records, started), encoding="utf-8")
+        print(f"\nMetrics: {SUMMARY_PATH.relative_to(PROJECT_ROOT)} (all runs: {RUNS_LOG.relative_to(PROJECT_ROOT)})")
 
     print("\n=== Summary ===")
     for key, passed in summary:
@@ -737,6 +854,12 @@ def main() -> None:
         help="Run only this scenario instead of all of them (quota-friendly).",
     )
     parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="Run each scenario this many times (for min / median / max metrics).",
+    )
+    parser.add_argument(
         "--list",
         action="store_true",
         help="List available scenario keys and exit.",
@@ -748,7 +871,9 @@ def main() -> None:
             print(f"{scenario.key:28s} {scenario.title}")
         return
 
-    exit_code = asyncio.run(main_async(args.scenario))
+    if args.repeat < 1:
+        parser.error("--repeat must be at least 1")
+    exit_code = asyncio.run(main_async(args.scenario, args.repeat))
     sys.exit(exit_code)
 
 
