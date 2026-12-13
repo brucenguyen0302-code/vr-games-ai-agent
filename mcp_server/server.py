@@ -52,7 +52,9 @@ load_dotenv(PROJECT_ROOT / ".env")
 mcp = FastMCP("innoviz-venue")
 
 # SQLite database path - also anchored to the project root.
-DB_PATH = PROJECT_ROOT / "data" / "venue.db"
+# VENUE_DB_PATH lets tests (or a deployment) use another database file;
+# app.py and owner_console.py read the same variable.
+DB_PATH = Path(os.environ.get("VENUE_DB_PATH") or PROJECT_ROOT / "data" / "venue.db")
 
 # Image provider: swap to "mock" to always use the Pillow fallback.
 IMAGE_PROVIDER = "huggingface"
@@ -259,13 +261,13 @@ def _auto_flag_if_suspicious(
 # Security helpers - in-process rate limiting
 # ---------------------------------------------------------------------------
 # Guards expensive/external tools against runaway agent loops (e.g. a
-# misbehaving planning loop that calls generate_image or reply_instagram_dm
+# misbehaving planning loop that calls generate_image or draft_instagram_dm_reply
 # in a tight retry cycle). Counters are per-process and reset on restart -
 # this is a safety net, not a substitute for provider-side rate limiting.
 
 _RATE_LIMITS: dict[str, int] = {
     "generate_image": int(os.environ.get("RATE_LIMIT_GENERATE_IMAGE_PER_HOUR", "20")),
-    "reply_instagram_dm": int(os.environ.get("RATE_LIMIT_REPLY_DM_PER_HOUR", "60")),
+    "draft_instagram_dm_reply": int(os.environ.get("RATE_LIMIT_REPLY_DM_PER_HOUR", "60")),
     "publish_instagram_post": int(os.environ.get("RATE_LIMIT_PUBLISH_PER_HOUR", "10")),
     "publish_tiktok_post": int(os.environ.get("RATE_LIMIT_PUBLISH_PER_HOUR", "10")),
 }
@@ -2023,32 +2025,49 @@ def _send_dm_real(thread_id: str, message_text: str, row: dict) -> dict:
     """
     return {"simulated": True, "note": "Real IG DM publishing not fully implemented"}
 
+_DM_DRAFTS_DDL = """
+CREATE TABLE IF NOT EXISTS dm_drafts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id    TEXT    NOT NULL,
+    message_text TEXT    NOT NULL,
+    status       TEXT    NOT NULL CHECK(status IN ('pending_approval', 'sent', 'discarded')),
+    created_at   TEXT    NOT NULL,
+    decided_at   TEXT,
+    decided_by   TEXT
+)
+"""
+
+
+def _ensure_dm_drafts_table(conn: sqlite3.Connection) -> None:
+    """Databases seeded before DM drafts existed lack the table; add it."""
+    conn.execute(_DM_DRAFTS_DDL)
+
+
 @mcp.tool()
-def reply_instagram_dm(thread_id: str, message_text: str) -> dict:
+def draft_instagram_dm_reply(thread_id: str, message_text: str) -> dict:
     """
-    Reply to an Instagram DM thread.
-    
-    Validates that the thread exists and runs the reply text through internal
-    content moderation. Inserts an outbound message row and marks the latest
-    inbound message for that thread as replied.
-    
-    If IG credentials are set, it calls the real Instagram Graph API.
-    Otherwise, it runs in simulation mode.
-    
+    Save a reply to an Instagram DM thread as a DRAFT for the owner.
+
+    Nothing is sent to the customer. The draft waits with status
+    'pending_approval' until a person sends or discards it in the owner
+    console. Never tell anyone a reply was sent or that you replied: say a
+    reply was drafted for the owner to review.
+
+    Validates that the thread exists and runs the text through content
+    moderation before saving.
+
     Parameters
     ----------
     thread_id : str
         The thread identifier.
     message_text : str
-        The reply text.
-        
+        The proposed reply text.
+
     Returns
     -------
-    dict with operation result, including simulation status.
+    dict with draft_id, status 'pending_approval' and sent False.
     """
-    from datetime import datetime, timezone, timedelta
-
-    rl_err = _check_rate_limit("reply_instagram_dm")
+    rl_err = _check_rate_limit("draft_instagram_dm_reply")
     if rl_err:
         return rl_err
 
@@ -2063,40 +2082,132 @@ def reply_instagram_dm(thread_id: str, message_text: str) -> dict:
     if not mod_res.get("approved"):
         return {"error": "Reply text failed moderation.", "issues": mod_res.get("issues")}
 
-    now = _venue_now()
-    now_str = now.isoformat()
-
     try:
         conn = _get_connection()
         try:
+            _ensure_dm_drafts_table(conn)
             cur = conn.cursor()
             cur.execute(
-                "SELECT * FROM instagram_messages WHERE thread_id = ? AND direction = 'inbound' ORDER BY timestamp DESC LIMIT 1",
-                (thread_id,)
+                "SELECT 1 FROM instagram_messages WHERE thread_id = ? AND direction = 'inbound' LIMIT 1",
+                (thread_id,),
             )
-            inbound = cur.fetchone()
-            if not inbound:
+            if not cur.fetchone():
                 return {"error": f"Thread ID {thread_id} not found or no inbound messages."}
 
             cur.execute(
-                "INSERT INTO instagram_messages (direction, thread_id, sender_handle, message_text, timestamp, replied) VALUES ('outbound', ?, 'venue_account', ?, ?, 0)",
-                (thread_id, message_text, now_str)
+                "INSERT INTO dm_drafts (thread_id, message_text, status, created_at) "
+                "VALUES (?, ?, 'pending_approval', ?)",
+                (thread_id, message_text, _venue_now_iso()),
             )
-            outbound_id = cur.lastrowid
-            
-            cur.execute("UPDATE instagram_messages SET replied = 1 WHERE thread_id = ? AND direction = 'inbound'", (thread_id,))
+            draft_id = cur.lastrowid
             conn.commit()
-            
-            ig_user = os.environ.get("IG_USER_ID")
-            ig_token = os.environ.get("IG_ACCESS_TOKEN")
-            if ig_user and ig_token:
-                return _send_dm_real(thread_id, message_text, dict(inbound))
-                
-            return {"simulated": True, "note": "IG credentials not configured", "status": "replied"}
+            return {
+                "draft_id": draft_id,
+                "thread_id": thread_id,
+                "status": "pending_approval",
+                "sent": False,
+                "note": "Saved as a draft. Nothing was sent: the owner must send it from the owner console.",
+            }
         finally:
             conn.close()
     except Exception as e:
         return {"error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Owner-only DM actions
+# ---------------------------------------------------------------------------
+# Plain functions, deliberately NOT @mcp.tool: no agent can call them. They are
+# used by owner_console.py and the Gradio owner tab, where a person decides.
+
+
+def owner_list_dm_drafts() -> list[dict]:
+    """Pending drafts, each with the latest customer message in its thread."""
+    conn = _get_connection()
+    try:
+        _ensure_dm_drafts_table(conn)
+        rows = conn.execute(
+            """
+            SELECT d.id, d.thread_id, d.message_text, d.created_at,
+                   m.sender_handle AS customer_handle, m.message_text AS customer_message
+            FROM   dm_drafts d
+            LEFT JOIN instagram_messages m ON m.id = (
+                SELECT id FROM instagram_messages
+                WHERE  thread_id = d.thread_id AND direction = 'inbound'
+                ORDER BY timestamp DESC LIMIT 1
+            )
+            WHERE  d.status = 'pending_approval'
+            ORDER BY d.created_at ASC, d.id ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def owner_send_dm_draft(draft_id: int, decided_by: str = "owner") -> dict:
+    """Send a pending draft: record it as an outbound message, mark the
+    thread replied, then deliver it (simulated unless IG credentials are set)."""
+    conn = _get_connection()
+    try:
+        _ensure_dm_drafts_table(conn)
+        cur = conn.cursor()
+        draft = cur.execute("SELECT * FROM dm_drafts WHERE id = ?", (draft_id,)).fetchone()
+        if not draft:
+            return {"error": f"Draft {draft_id} not found."}
+        if draft["status"] != "pending_approval":
+            return {"error": f"Draft {draft_id} is '{draft['status']}', not 'pending_approval'. Nothing sent."}
+
+        now = _venue_now_iso()
+        cur.execute(
+            "UPDATE dm_drafts SET status = 'sent', decided_at = ?, decided_by = ? "
+            "WHERE id = ? AND status = 'pending_approval'",
+            (now, decided_by, draft_id),
+        )
+        if cur.rowcount != 1:  # decided by someone else in the meantime
+            conn.rollback()
+            return {"error": f"Draft {draft_id} was already decided. Nothing sent."}
+        cur.execute(
+            "INSERT INTO instagram_messages (direction, thread_id, sender_handle, message_text, timestamp, replied) "
+            "VALUES ('outbound', ?, 'venue_account', ?, ?, 0)",
+            (draft["thread_id"], draft["message_text"], now),
+        )
+        cur.execute(
+            "UPDATE instagram_messages SET replied = 1 WHERE thread_id = ? AND direction = 'inbound'",
+            (draft["thread_id"],),
+        )
+        conn.commit()
+        inbound = cur.execute(
+            "SELECT * FROM instagram_messages WHERE thread_id = ? AND direction = 'inbound' "
+            "ORDER BY timestamp DESC LIMIT 1",
+            (draft["thread_id"],),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if os.environ.get("IG_USER_ID") and os.environ.get("IG_ACCESS_TOKEN"):
+        delivery = _send_dm_real(draft["thread_id"], draft["message_text"], dict(inbound) if inbound else {})
+    else:
+        delivery = {"simulated": True, "note": "IG credentials not configured"}
+    return {"draft_id": draft_id, "status": "sent", **delivery}
+
+
+def owner_discard_dm_draft(draft_id: int, decided_by: str = "owner") -> dict:
+    """Discard a pending draft. Nothing is sent."""
+    conn = _get_connection()
+    try:
+        _ensure_dm_drafts_table(conn)
+        cur = conn.execute(
+            "UPDATE dm_drafts SET status = 'discarded', decided_at = ?, decided_by = ? "
+            "WHERE id = ? AND status = 'pending_approval'",
+            (_venue_now_iso(), decided_by, draft_id),
+        )
+        conn.commit()
+        if cur.rowcount != 1:
+            return {"error": f"Draft {draft_id} not found or no longer pending."}
+        return {"draft_id": draft_id, "status": "discarded"}
+    finally:
+        conn.close()
 
 
 def _fetch_comments(cur: sqlite3.Cursor, platform: str) -> list[dict]:
