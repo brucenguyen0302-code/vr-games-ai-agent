@@ -165,7 +165,9 @@ The full write-up is in [`docs/SECURITY.md`](docs/SECURITY.md). In short:
 
 1. **Untrusted text is wrapped.** Every DM and comment tool puts the
    customer's text inside `<untrusted_user_content>` tags and adds a
-   `_security_notice` field, so the model sees it as data.
+   `_security_notice` field, so the model sees it as data. The text is
+   escaped first, so a message can't close the tags early and smuggle in
+   text that looks like it came from outside them.
 2. **Injection scan.** `detect_prompt_injection` is a regex scanner with
    no external API. It looks for things like "ignore previous
    instructions", role changes, jailbreak phrases, discount or price
