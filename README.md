@@ -114,7 +114,7 @@ tool is not in its list.
 | `get_brand_guidelines` | Content | Read brand voice and visual style | image_agent, video_agent, publishing_agent |
 | `generate_image` | Content | Generate an image with FLUX.1-schnell (brand style added to the prompt). Falls back to a Pillow image on failure | image_agent |
 | `generate_video_script` | Content | Build a script, shot list and caption from templates. No external API | video_agent |
-| `moderate_content` | Content | Rule-based check of a caption (profanity, all caps, missing tag, wrong price, length) | image_agent, video_agent, publishing_agent. Also called inside `schedule_post` and `draft_instagram_dm_reply` |
+| `moderate_content` | Content | Rule-based check of a caption (profanity, all caps, missing tag, wrong price or total, length) | image_agent, video_agent, publishing_agent. Also called inside `schedule_post` and `draft_instagram_dm_reply` |
 | `get_optimal_posting_time` | Publishing | Suggest posting times from simple rules | publishing_agent |
 | `schedule_post` | Publishing | Check the image, moderate the caption and save the post as `pending_approval`. Never publishes | publishing_agent |
 | `get_scheduled_posts` | Publishing | List scheduled posts, optionally by status | publishing_agent |
@@ -423,6 +423,11 @@ problem and it took five rounds to fix:
   report what the read returned. "I've scheduled" still needs
   `schedule_post`. The guard does not check that the read actually showed
   that post.
+- **The price check does not read the sentence.** A dollar amount passes
+  if it is any per-person price, or any total a booking could cost (price
+  times a party size up to that attraction's capacity). "$20 for 360
+  Flight" passes because two people on VR Slide cost $20, even though
+  360 Flight is $25 a person.
 - **The guard stays out when a sub-agent answers last.** If
   `publishing_agent` hands the turn to its image or video agent, its own
   earlier text is not checked.
