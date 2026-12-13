@@ -356,6 +356,39 @@ def reject_action(approval_id: float | None, note: str) -> str:
     return _decide_approval(int(approval_id), "rejected", note.strip())
 
 
+# DM replies drafted by sales_agent. Sending is a person's decision; the
+# agent has no tool that sends (see mcp_server.server.owner_send_dm_draft).
+
+
+def refresh_dm_drafts() -> list[list]:
+    from mcp_server import server
+
+    return [
+        [d["id"], d["customer_handle"] or "", d["customer_message"] or "", d["message_text"]]
+        for d in server.owner_list_dm_drafts()
+    ]
+
+
+def send_dm_action(draft_id: float | None) -> str:
+    if not draft_id:
+        return "⚠️ Enter a draft ID first."
+    from mcp_server import server
+
+    result = server.owner_send_dm_draft(int(draft_id))
+    if "error" in result:
+        return f"⚠️ {result['error']}"
+    return f"✅ Draft {int(draft_id)} sent" + (" (simulated)." if result.get("simulated") else ".")
+
+
+def discard_dm_action(draft_id: float | None) -> str:
+    if not draft_id:
+        return "⚠️ Enter a draft ID first."
+    from mcp_server import server
+
+    result = server.owner_discard_dm_draft(int(draft_id))
+    return f"⚠️ {result['error']}" if "error" in result else f"🗑️ Draft {int(draft_id)} discarded."
+
+
 # ---------------------------------------------------------------------------
 # Tab 3 - About
 # ---------------------------------------------------------------------------
@@ -520,6 +553,34 @@ def build_demo() -> gr.Blocks:
                 reject_action, inputs=[selected_id, note_box], outputs=[action_status]
             ).then(refresh_table, outputs=[table, pending_state]).then(
                 clear_selection, outputs=detail_outputs
+            )
+
+            gr.Markdown(
+                "### DM replies waiting to be sent\n"
+                "sales_agent can only draft replies. Nothing reaches a customer until "
+                "you send it here or with `send <id>` in `owner_console.py`."
+            )
+            dm_refresh_btn = gr.Button("🔄 Refresh DM drafts")
+            dm_table = gr.Dataframe(
+                headers=["Draft ID", "Customer", "Customer message", "Drafted reply"],
+                datatype=["number", "str", "str", "str"],
+                interactive=False,
+                wrap=True,
+                label="Pending DM replies",
+            )
+            dm_id = gr.Number(label="Draft ID", precision=0)
+            with gr.Row():
+                dm_send_btn = gr.Button("📨 Send reply", variant="primary")
+                dm_discard_btn = gr.Button("🗑️ Discard", variant="stop")
+            dm_status = gr.Markdown("")
+
+            dm_refresh_btn.click(refresh_dm_drafts, outputs=[dm_table])
+            demo.load(refresh_dm_drafts, outputs=[dm_table])
+            dm_send_btn.click(send_dm_action, inputs=[dm_id], outputs=[dm_status]).then(
+                refresh_dm_drafts, outputs=[dm_table]
+            )
+            dm_discard_btn.click(discard_dm_action, inputs=[dm_id], outputs=[dm_status]).then(
+                refresh_dm_drafts, outputs=[dm_table]
             )
 
         with gr.Tab("About"):

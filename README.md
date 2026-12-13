@@ -9,7 +9,7 @@ posts were all handled by hand, so I built this to help.
 
 What it does:
 
-- drafts replies to customer DMs and comments for staff to review
+- drafts replies to customer DMs, which only go out after a person sends them
 - checks availability and creates bookings in the venue database
 - generates on-brand images and video scripts
 - schedules social posts, which only go out after the owner approves them
@@ -114,7 +114,7 @@ tool is not in its list.
 | `get_brand_guidelines` | Content | Read brand voice and visual style | image_agent, video_agent, publishing_agent |
 | `generate_image` | Content | Generate an image with FLUX.1-schnell (brand style added to the prompt). Falls back to a Pillow image on failure | image_agent |
 | `generate_video_script` | Content | Build a script, shot list and caption from templates. No external API | video_agent |
-| `moderate_content` | Content | Rule-based check of a caption (profanity, all caps, missing tag, wrong price, length) | image_agent, video_agent, publishing_agent. Also called inside `schedule_post` and `reply_instagram_dm` |
+| `moderate_content` | Content | Rule-based check of a caption (profanity, all caps, missing tag, wrong price, length) | image_agent, video_agent, publishing_agent. Also called inside `schedule_post` and `draft_instagram_dm_reply` |
 | `get_optimal_posting_time` | Publishing | Suggest posting times from simple rules | publishing_agent |
 | `schedule_post` | Publishing | Check the image, moderate the caption and save the post as `pending_approval`. Never publishes | publishing_agent |
 | `get_scheduled_posts` | Publishing | List scheduled posts, optionally by status | publishing_agent |
@@ -123,7 +123,7 @@ tool is not in its list.
 | `publish_tiktok_post` | Publishing | Same approval check. Always simulated (no public TikTok posting API) | publishing_agent |
 | `detect_prompt_injection` | Security | Rule-based injection scan | sales_agent. Also runs inside the messaging tools below |
 | `get_instagram_dms` | Messaging | Read DMs. Wraps the text in `<untrusted_user_content>`, adds an `injection_scan` result and auto-flags medium or high severity | sales_agent |
-| `reply_instagram_dm` | Messaging | Reply to a DM thread after moderation. The real send is a stub (see [limitations](#known-limitations)) | sales_agent |
+| `draft_instagram_dm_reply` | Messaging | Save a moderated reply to a DM thread as a draft. Never sends: the owner sends or discards it in `owner_console.py` or the Gradio tab | sales_agent |
 | `get_instagram_comments` | Messaging | Read Instagram comments, with the same wrap, scan and flag as DMs | sales_agent |
 | `get_tiktok_comments` | Messaging | Read TikTok comments, with the same wrap, scan and flag as DMs | sales_agent |
 | `flag_for_owner_review` | Approval | Escalate to the owner (refunds, injuries, legal, anything unclear) | sales_agent |
@@ -159,6 +159,12 @@ the same SQLite tables. It is the part of the system a person operates.
 The Gradio app (`app.py`) has the same approve and reject actions in its
 "Owner approval" tab.
 
+DM replies work the same way. `sales_agent` only has
+`draft_instagram_dm_reply`, which saves a draft in `dm_drafts`. Sending is
+`owner_send_dm_draft`, a plain function that is not an MCP tool, so no agent
+can call it. The owner sends or discards drafts with `dms`, `send <id>` and
+`discard <id>` in `owner_console.py`, or in the Gradio owner tab.
+
 ## Security
 
 The full write-up is in [`docs/SECURITY.md`](docs/SECURITY.md). In short:
@@ -186,7 +192,7 @@ The full write-up is in [`docs/SECURITY.md`](docs/SECURITY.md). In short:
    for Google, Hugging Face and Meta tokens and other secret-looking
    values, and exits with an error if it finds one.
 6. **Rate limits.** A rolling one-hour counter limits `generate_image`
-   (20 per hour), `reply_instagram_dm` (60 per hour) and each publish tool
+   (20 per hour), `draft_instagram_dm_reply` (60 per hour) and each publish tool
    (10 per hour). Each limit can be changed with an env var.
 
 The [`security_prompt_injection.md`](docs/transcripts/security_prompt_injection.md)
@@ -386,9 +392,9 @@ problem and it took four rounds to fix:
 
 - **Instagram publishing is simulated unless `IG_USER_ID` and
   `IG_ACCESS_TOKEN` are set.** Without them, `publish_instagram_post` marks
-  the post as published locally and doesn't call the Graph API. DM replies
-  are always simulated: `_send_dm_real` is still a stub, so only post
-  publishing has a real API path.
+  the post as published locally and doesn't call the Graph API. Sending a
+  DM draft is always simulated: `_send_dm_real` is still a stub, so only
+  post publishing has a real API path.
 - **TikTok is fully mocked.** There is no public posting API for
   third-party apps, so `publish_tiktok_post` always simulates.
 - **The video agent writes scripts, not videos.** `generate_video_script`
