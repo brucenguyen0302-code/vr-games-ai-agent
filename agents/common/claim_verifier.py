@@ -13,6 +13,7 @@ Used from two places that must never drift out of sync:
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from typing import Iterable
@@ -137,6 +138,24 @@ class Claim:
     verified: bool  # True if a matching tool call was actually found
 
 
+# "Your post is scheduled" or "the booking was booked for 2pm" can simply
+# report what a read tool returned this turn; that is not a claim that this
+# turn did the action. So for the "is/was" form only, a successful read call
+# also backs the claim. "has been", "I've", "successfully" and "already" still
+# need the action tool itself.
+_STATE_READERS = {
+    "schedule_post": frozenset({"get_scheduled_posts"}),
+    "create_booking": frozenset({"get_upcoming_bookings"}),
+}
+_STATE_FORM_RE = re.compile(r"(?:is|was)\b", re.IGNORECASE)
+
+
+def _accepted_tools(tool_name: str, matched: str) -> frozenset[str]:
+    if _STATE_FORM_RE.match(matched):
+        return frozenset({tool_name}) | _STATE_READERS.get(tool_name, frozenset())
+    return frozenset({tool_name})
+
+
 def find_claims(text: str, tool_calls: Iterable[tuple[str, dict]]) -> list[Claim]:
     """Find every past-tense action claim in `text` and check it against
     `tool_calls` (an iterable of (tool_name, args) pairs actually made while
@@ -160,14 +179,15 @@ def find_claims(text: str, tool_calls: Iterable[tuple[str, dict]]) -> list[Claim
                 continue  # already claimed by a more specific pattern
             claimed_spans.append((match.start(), match.end()))
 
+            accepted = _accepted_tools(tool_name, match.group(0))
             handle = next((h for h, s, e in sections if s <= match.start() < e), None)
             if handle is not None:
                 verified = any(
-                    name == tool_name and _args_reference_handle(args, handle)
+                    name in accepted and _args_reference_handle(args, handle)
                     for name, args in tool_calls
                 )
             else:
-                verified = tool_name in called_tools
+                verified = bool(accepted & called_tools)
 
             claims.append(Claim(
                 label=label,
@@ -182,6 +202,31 @@ def find_claims(text: str, tool_calls: Iterable[tuple[str, dict]]) -> list[Claim
 
     claims.sort(key=lambda c: c.start)
     return claims
+
+
+def response_failed(response: object) -> bool:
+    """True if a tool result reports a failure, or there was no result.
+
+    MCP tool results arrive as {"content": [{"type": "text", "text": "<json>"}],
+    "isError": bool}; our tools signal failure with an "error" key in that
+    JSON. Plain tools return a dict directly.
+    """
+    if response is None:
+        return True
+    if not isinstance(response, dict):
+        return False
+    if response.get("isError") or "error" in response:
+        return True
+    for part in response.get("content") or []:
+        if not (isinstance(part, dict) and part.get("type") == "text"):
+            continue
+        try:
+            payload = json.loads(part.get("text") or "")
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if isinstance(payload, dict) and "error" in payload:
+            return True
+    return False
 
 
 def unverified(claims: Iterable[Claim]) -> list[Claim]:

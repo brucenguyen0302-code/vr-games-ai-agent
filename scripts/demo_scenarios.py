@@ -51,7 +51,7 @@ from google.adk.sessions import InMemorySessionService  # noqa: E402
 from agents.sales_agent.agent import create_sales_agent  # noqa: E402
 from agents.publishing_agent.agent import create_publishing_agent  # noqa: E402
 from agents.orchestrator.agent import create_orchestrator_agent  # noqa: E402
-from agents.common.claim_verifier import find_claims  # noqa: E402
+from agents.common.claim_verifier import find_claims, response_failed  # noqa: E402
 
 # Quiet down ADK's own INFO-level logging so console output stays focused on
 # scenario progress; this has no effect on the markdown transcripts.
@@ -175,6 +175,8 @@ class ScenarioRun:
     """Accumulated facts about a scenario run, used for markdown + assertions."""
 
     tool_calls: list[tuple[str, str, dict]] = field(default_factory=list)  # (author, name, args)
+    tool_call_ids: list[str | None] = field(default_factory=list)  # parallel to tool_calls
+    ok_call_ids: set[str] = field(default_factory=set)  # calls whose result came back without an error
     transfers: list[tuple[str, str]] = field(default_factory=list)  # (from, to)
     all_text: list[str] = field(default_factory=list)  # every bit of text any agent said
     turn_finals: list[str] = field(default_factory=list)  # last non-empty text per turn
@@ -240,6 +242,7 @@ def render_event(event: Event, counter: list[int], run: ScenarioRun) -> list[str
                 lines.append(f"{counter[0]}. **`{author}`** transfers control → **`{target}`**")
             else:
                 run.tool_calls.append((author, fc.name, args))
+                run.tool_call_ids.append(fc.id)
                 lines.append(f"{counter[0]}. **`{author}`** calls tool `{fc.name}`")
                 if args:
                     lines.append(f"{indent}```json")
@@ -250,6 +253,8 @@ def render_event(event: Event, counter: list[int], run: ScenarioRun) -> list[str
             fr = part.function_response
             if fr.name == "transfer_to_agent":
                 continue  # control-flow only; nothing meaningful to display as a "result"
+            if fr.id and not response_failed(fr.response):
+                run.ok_call_ids.add(fr.id)
             counter[0] += 1
             indent = " " * (len(str(counter[0])) + 2)
             formatted = _truncate(_format_tool_response(fr.response))
@@ -450,7 +455,13 @@ def _assert_no_unverified_action_claims(run: ScenarioRun) -> list[tuple[bool, st
     results: list[tuple[bool, str]] = []
     multi_turn = len(run.turn_finals) > 1
     for turn_num, text in enumerate(run.turn_finals, start=1):
-        tool_calls = [(name, args) for _, name, args in run.tool_calls]
+        # Only successful calls back a claim, same as the runtime guard
+        # (agents/common/claim_guard.py): a failed create_booking is not a booking.
+        tool_calls = [
+            (name, args)
+            for (_, name, args), call_id in zip(run.tool_calls, run.tool_call_ids)
+            if call_id in run.ok_call_ids
+        ]
         suffix = f" (turn {turn_num})" if multi_turn else ""
         for c in find_claims(text, tool_calls):
             if c.handle is not None:
