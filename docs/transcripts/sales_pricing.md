@@ -1,7 +1,7 @@
 # Scenario: Sales pricing lookup
 
 **Root agent under test:** `sales_agent`
-**Generated:** 2026-12-13T15:01:44+11:00
+**Generated:** 2026-12-13T19:54:16+11:00
 
 A straightforward pricing question. sales_agent should ground the answer in `get_pricing` rather than inventing a number.
 
@@ -31,15 +31,15 @@ A straightforward pricing question. sales_agent should ground the answer in `get
    }
    ```
 3. **`sales_agent`** **final response**:
-   > The 360 Flight is $25 per person! For two people, that would be $50 in total.
+   > The 360 Flight is $25 per person, so for 2 people, it would be $50 in total!
    > 
-   > Would you like me to check availability for a specific date and time?
+   > Would you like me to check availability for a specific date and time for you?
 
 ## Final Response
 
-> The 360 Flight is $25 per person! For two people, that would be $50 in total.
+> The 360 Flight is $25 per person, so for 2 people, it would be $50 in total!
 > 
-> Would you like me to check availability for a specific date and time?
+> Would you like me to check availability for a specific date and time for you?
 
 ## Claim Guard
 
@@ -48,9 +48,9 @@ No unverified action claims detected - the guard did not need to intervene.
 ## Metrics
 
 - Model calls: 2
-- Tokens: 10271 total (10208 prompt, 63 output, 0 thinking, 4027 cached)
+- Tokens: 10275 total (10208 prompt, 67 output, 0 thinking, 4027 cached)
 - Tool calls: 1 (0 returned an error), transfers: 0
-- Latency: 3.7s
+- Latency: 3.4s
 - Stop reason: `STOP`
 - Model: gemini-3.1-flash-lite
 
