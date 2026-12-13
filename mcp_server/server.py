@@ -2134,7 +2134,7 @@ def owner_list_dm_drafts() -> list[dict]:
             LEFT JOIN instagram_messages m ON m.id = (
                 SELECT id FROM instagram_messages
                 WHERE  thread_id = d.thread_id AND direction = 'inbound'
-                ORDER BY timestamp DESC LIMIT 1
+                ORDER BY timestamp DESC, id DESC LIMIT 1
             )
             WHERE  d.status = 'pending_approval'
             ORDER BY d.created_at ASC, d.id ASC
@@ -2146,8 +2146,9 @@ def owner_list_dm_drafts() -> list[dict]:
 
 
 def owner_send_dm_draft(draft_id: int, decided_by: str = "owner") -> dict:
-    """Send a pending draft: record it as an outbound message, mark the
-    thread replied, then deliver it (simulated unless IG credentials are set)."""
+    """Send a pending draft. The draft is claimed, delivered, and only then
+    recorded as sent (outbound message row, thread marked replied). If
+    delivery fails, everything rolls back and the draft stays pending."""
     conn = _get_connection()
     try:
         _ensure_dm_drafts_table(conn)
@@ -2167,6 +2168,28 @@ def owner_send_dm_draft(draft_id: int, decided_by: str = "owner") -> dict:
         if cur.rowcount != 1:  # decided by someone else in the meantime
             conn.rollback()
             return {"error": f"Draft {draft_id} was already decided. Nothing sent."}
+
+        inbound = cur.execute(
+            "SELECT * FROM instagram_messages WHERE thread_id = ? AND direction = 'inbound' "
+            "ORDER BY timestamp DESC, id DESC LIMIT 1",
+            (draft["thread_id"],),
+        ).fetchone()
+
+        # Deliver while the claim above is still uncommitted, so a failure
+        # leaves no trace. (This holds SQLite's write lock for the duration
+        # of the API call, which is fine for one owner at a time.)
+        if os.environ.get("IG_USER_ID") and os.environ.get("IG_ACCESS_TOKEN"):
+            try:
+                delivery = _send_dm_real(draft["thread_id"], draft["message_text"], dict(inbound) if inbound else {})
+            except Exception as e:
+                conn.rollback()
+                return {"error": f"Delivery failed, draft {draft_id} is still pending: {e}"}
+            if "error" in delivery:
+                conn.rollback()
+                return {"error": f"Delivery failed, draft {draft_id} is still pending: {delivery['error']}"}
+        else:
+            delivery = {"simulated": True, "note": "IG credentials not configured"}
+
         cur.execute(
             "INSERT INTO instagram_messages (direction, thread_id, sender_handle, message_text, timestamp, replied) "
             "VALUES ('outbound', ?, 'venue_account', ?, ?, 0)",
@@ -2177,19 +2200,9 @@ def owner_send_dm_draft(draft_id: int, decided_by: str = "owner") -> dict:
             (draft["thread_id"],),
         )
         conn.commit()
-        inbound = cur.execute(
-            "SELECT * FROM instagram_messages WHERE thread_id = ? AND direction = 'inbound' "
-            "ORDER BY timestamp DESC LIMIT 1",
-            (draft["thread_id"],),
-        ).fetchone()
+        return {"draft_id": draft_id, "status": "sent", **delivery}
     finally:
         conn.close()
-
-    if os.environ.get("IG_USER_ID") and os.environ.get("IG_ACCESS_TOKEN"):
-        delivery = _send_dm_real(draft["thread_id"], draft["message_text"], dict(inbound) if inbound else {})
-    else:
-        delivery = {"simulated": True, "note": "IG credentials not configured"}
-    return {"draft_id": draft_id, "status": "sent", **delivery}
 
 
 def owner_discard_dm_draft(draft_id: int, decided_by: str = "owner") -> dict:

@@ -3,10 +3,17 @@ from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 import os
+import re
 import sys
 import shlex
 
 PROJECT_ROOT = Path(__file__).parent.resolve()
+
+# Load .env before reading VENUE_DB_PATH, so this console and mcp_server
+# (which loads .env on import) always open the same database.
+from dotenv import load_dotenv  # noqa: E402
+
+load_dotenv(PROJECT_ROOT / ".env")
 DB_PATH = Path(os.environ.get("VENUE_DB_PATH") or PROJECT_ROOT / "data" / "venue.db")
 
 def _get_connection() -> sqlite3.Connection:
@@ -99,6 +106,14 @@ def decide_approval(approval_id: int, decision: str, reason: str):
         if 'conn' in locals():
             conn.close()
 
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def _clean(text) -> str:
+    """Customer text can carry terminal escape sequences; never print them raw."""
+    return _CONTROL_CHARS.sub("", str(text or ""))
+
+
 def list_dm_drafts():
     from mcp_server import server
 
@@ -107,9 +122,9 @@ def list_dm_drafts():
         print("No DM replies waiting.")
         return
     for d in drafts:
-        print(f"\n[Draft {d['id']}] thread {d['thread_id']} ({d['customer_handle']})")
-        print(f"  Customer: {d['customer_message']}")
-        print(f"  Reply:    {d['message_text']}")
+        print(f"\n[Draft {d['id']}] thread {_clean(d['thread_id'])} ({_clean(d['customer_handle'])})")
+        print(f"  Customer: {_clean(d['customer_message'])}")
+        print(f"  Reply:    {_clean(d['message_text'])}")
 
 
 def send_dm_draft(draft_id: int):

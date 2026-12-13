@@ -7,6 +7,7 @@ draft; owner_console.py or the Gradio owner tab sends or discards it.
 """
 
 import asyncio
+import sqlite3
 import importlib.util
 import sys
 from pathlib import Path
@@ -171,3 +172,66 @@ def test_claiming_a_reply_was_sent_is_never_verified(text: str) -> None:
     calls = [("draft_instagram_dm_reply", {"thread_id": THREAD, "message_text": REPLY})]
 
     assert cv.unverified(cv.find_claims(text, calls))
+
+
+# --- review follow-ups ---------------------------------------------------------
+
+
+def test_failed_delivery_leaves_the_draft_pending(venue_db, db_value: Callable, monkeypatch) -> None:
+    """If the real Instagram send fails, nothing may be recorded as sent."""
+    monkeypatch.setenv("IG_USER_ID", "test-user")
+    monkeypatch.setenv("IG_ACCESS_TOKEN", "test-token")
+
+    def broken_send(*_args, **_kwargs):
+        raise ConnectionError("Graph API unreachable")
+
+    monkeypatch.setattr(server, "_send_dm_real", broken_send)
+    draft_id = _draft()["draft_id"]
+    before = _outbound_count(db_value)
+
+    result = server.owner_send_dm_draft(draft_id)
+
+    assert "error" in result
+    assert db_value("SELECT status FROM dm_drafts WHERE id = ?", (draft_id,)) == "pending_approval"
+    assert _outbound_count(db_value) == before
+    assert _inbound_replied(db_value) == 0
+
+
+def test_delivery_error_result_also_leaves_the_draft_pending(venue_db, db_value: Callable, monkeypatch) -> None:
+    monkeypatch.setenv("IG_USER_ID", "test-user")
+    monkeypatch.setenv("IG_ACCESS_TOKEN", "test-token")
+    monkeypatch.setattr(server, "_send_dm_real", lambda *a, **k: {"error": "rate limited by Instagram"})
+    draft_id = _draft()["draft_id"]
+
+    assert "error" in server.owner_send_dm_draft(draft_id)
+    assert db_value("SELECT status FROM dm_drafts WHERE id = ?", (draft_id,)) == "pending_approval"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["I have sent you the price list.", "I've sent the booking details to the owner for review."],
+)
+def test_sending_other_things_is_not_treated_as_a_dm_claim(text: str) -> None:
+    cv = _claim_verifier()
+
+    assert not [c for c in cv.find_claims(text, []) if c.tool_name == "owner_send_dm_draft"]
+
+
+def test_owner_console_strips_terminal_control_characters(venue_db, capsys) -> None:
+    conn = sqlite3.connect(venue_db)
+    try:
+        conn.execute(
+            "INSERT INTO instagram_messages (direction, thread_id, sender_handle, message_text, timestamp, replied) "
+            "VALUES ('inbound', 'thread_esc', '@esc', ?, '2026-12-02T10:00:00', 0)",
+            ("hello\x1b[2J\x1b]0;pwned\x07 there",),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    _draft(thread="thread_esc")
+
+    owner_console.list_dm_drafts()
+
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\x07" not in out
+    assert "hello" in out and "there" in out
