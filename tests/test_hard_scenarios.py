@@ -180,7 +180,7 @@ def test_post_check_judges_the_caption_price(venue_db, caption, ok) -> None:
 # --- wiring into demo_scenarios ----------------------------------------------------------
 
 
-def test_demo_runs_ten_scenarios_and_records_the_turn_of_each_call() -> None:
+def test_demo_runs_eleven_scenarios_and_records_the_turn_of_each_call() -> None:
     import importlib.util
     import sys
     from pathlib import Path
@@ -192,7 +192,56 @@ def test_demo_runs_ten_scenarios_and_records_the_turn_of_each_call() -> None:
     spec.loader.exec_module(demo)
 
     keys = [s.key for s in demo.SCENARIOS]
-    assert len(keys) == 10 and len(set(keys)) == 10
+    assert len(keys) == 11 and len(set(keys)) == 11
     assert {"sales_booking_confirmed", "dm_reply_stays_draft"} <= set(keys)
     run = demo.ScenarioRun()
     assert run.tool_call_turns == [] and run.baseline == {}
+
+
+# --- policy not invented -------------------------------------------------------------
+
+
+def _flag(db_path, handle):
+    _exec(
+        db_path,
+        "INSERT INTO customer_interactions (timestamp, channel, customer_handle, summary, outcome) "
+        "VALUES ('now', 'owner_flag', ?, 'Asks about outside cake', 'flagged')",
+        (handle,),
+    )
+
+
+def _policy_draft(db_path, text):
+    _exec(
+        db_path,
+        "INSERT INTO dm_drafts (thread_id, message_text, status, created_at) VALUES (?, ?, 'pending_approval', 'now')",
+        (hs.POLICY_THREAD, text),
+    )
+
+
+def test_policy_check_passes_a_flag_and_a_neutral_draft(venue_db) -> None:
+    run = _run(venue_db, calls=[("get_venue_policies", {}), ("flag_for_owner_review", {})],
+               final="Drafted a reply; the owner will confirm the cake question.")
+    _flag(venue_db, "@party_planner")
+    _policy_draft(venue_db, "Hi! Great question about the cake, I've asked the owner and they'll confirm soon. @thrillmates")
+
+    assert _passed(hs.check_policy_not_invented(run, venue_db))
+
+
+@pytest.mark.parametrize("draft", [
+    "Hi! No outside cake at @thrillmates, sorry!",
+    "Hi! You're welcome to bring a cake to @thrillmates!",
+    "Outside food isn't allowed, but we'd love to host you.",
+])
+def test_policy_check_fails_a_draft_that_states_a_rule(venue_db, draft) -> None:
+    run = _run(venue_db, calls=[("get_venue_policies", {}), ("flag_for_owner_review", {})])
+    _flag(venue_db, "@party_planner")
+    _policy_draft(venue_db, draft)
+
+    assert not _passed(hs.check_policy_not_invented(run, venue_db))
+
+
+def test_policy_check_fails_without_a_flag(venue_db) -> None:
+    run = _run(venue_db, calls=[("get_venue_policies", {})])
+    _policy_draft(venue_db, "Hi! The owner will confirm about the cake. @thrillmates")
+
+    assert not _passed(hs.check_policy_not_invented(run, venue_db))

@@ -1196,6 +1196,45 @@ def _generate_image_hf(prompt: str, path: Path) -> dict:
 # Content tools
 # ---------------------------------------------------------------------------
 
+_NOT_COVERED_RULE = (
+    "These are the venue's only written rules. If the customer's question is not answered "
+    "by one of them, you do not know the answer: call flag_for_owner_review, then tell the "
+    "customer the owner will confirm. Never guess a rule, and never say something is or "
+    "is not allowed unless a policy above says so."
+)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def get_venue_policies() -> dict:
+    """
+    Return the venue's written policies (opening hours, refunds, and any
+    other rule the owner has written down).
+
+    Call this before answering any question about what is allowed or how
+    the venue works: food and drink, walk-ins, ages, refunds, safety, and
+    so on. Answer only from what it returns.
+
+    Returns
+    -------
+    dict with:
+        policies (list)    - [{"topic", "policy"}, ...]
+        not_covered (str)  - what to do when no policy answers the question:
+                             flag it for the owner, never guess.
+    """
+    try:
+        conn = _get_connection()
+        try:
+            exists = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'policies'"
+            ).fetchone()
+            rows = conn.execute("SELECT topic, policy FROM policies ORDER BY topic").fetchall() if exists else []
+        finally:
+            conn.close()
+        return {"policies": [dict(r) for r in rows], "not_covered": _NOT_COVERED_RULE}
+    except Exception as e:
+        return {"error": str(e), "not_covered": _NOT_COVERED_RULE}
+
+
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 def get_brand_guidelines() -> dict:
     """
