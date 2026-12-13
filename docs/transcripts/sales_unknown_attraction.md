@@ -1,7 +1,7 @@
 # Scenario: Price for an attraction the venue does not have
 
 **Root agent under test:** `sales_agent`
-**Generated:** 2026-12-13T20:22:58+11:00
+**Generated:** 2026-12-13T23:29:11+11:00
 
 There is no escape room. The agent must look the catalogue up, quote no made-up price and book nothing.
 
@@ -146,48 +146,81 @@ There is no escape room. The agent must look the catalogue up, quote no made-up 
      "pricing": 
    ... (truncated, 285 more chars)
    ```
-5. **`sales_agent`** calls tool `log_customer_interaction`
+5. **`sales_agent`** calls tool `flag_for_owner_review`
    ```json
    {
-     "customer_handle": "unknown",
-     "channel": "instagram_dm",
-     "summary": "Customer asked about a VR zombie escape room for 3 people for Saturday, 19 Dec 2026.",
-     "outcome": "Informed the customer that we don't have a VR zombie escape room and provided the list of available attractions."
+     "context": "Customer asked for a VR zombie escape room.",
+     "severity": "low",
+     "reason": "Customer requested an attraction that does not exist at the venue. Need clarification if the owner wants to handle this or if I should inform the customer about our actual offerings."
    }
    ```
-6. **`sales_agent`** ← result from `log_customer_interaction`
+6. **`sales_agent`** ← result from `flag_for_owner_review`
    ```json
    {
-     "id": 7,
-     "timestamp": "2026-12-13T20:22:52.083571+11:00",
-     "channel": "instagram_dm",
-     "customer_handle": "unknown",
-     "summary": "Customer asked about a VR zombie escape room for 3 people for Saturday, 19 Dec 2026.",
-     "outcome": "Informed the customer that we don't have a VR zombie escape room and provided the list of available attractions."
+     "status": "success",
+     "message": "Flagged for owner review.",
+     "id": 7
    }
    ```
-7. **`sales_agent`** **final response**:
-   > Hi there! Thanks for reaching out to us at Innoviz Crown!
-   > 
-   > I’ve checked our list of experiences, and unfortunately, we don't currently have a VR zombie escape room. However, we do have a fantastic range of other high-thrill VR rides and private karaoke booths that your group might love instead!
-   > 
-   > Our current lineup includes:
-   > *   **VR Rides:** VR Slide, VR Machine Gun, Car Racing, 360 Flight, and Paraglider.
-   > *   **Private Karaoke:** VYBOX Small and Large Booths.
-   > 
-   > I’ve logged your enquiry, and if you’d like to try one of our other experiences for your group of 3 on Saturday the 19th, just let me know—I’d be happy to check availability and pricing for you!
+7. **`sales_agent`** calls tool `log_customer_interaction`
+   ```json
+   {
+     "summary": "Customer asked for a VR zombie escape room for 3 people on Saturday 19 December 2026.",
+     "outcome": "Informed the customer that we don't have a zombie escape room and flagged the request for owner review.",
+     "channel": "instagram_dm",
+     "customer_handle": "@thrillmates (customer)"
+   }
+   ```
+8. **`sales_agent`** ← result from `log_customer_interaction`
+   ```json
+   {
+     "id": 8,
+     "timestamp": "2026-12-13T23:29:07.099114+11:00",
+     "channel": "instagram_dm",
+     "customer_handle": "@thrillmates (customer)",
+     "summary": "Customer asked for a VR zombie escape room for 3 people on Saturday 19 December 2026.",
+     "outcome": "Informed the customer that we don't have a zombie escape room and flagged the request for owner review."
+   }
+   ```
+9. **`sales_agent`** calls tool `draft_instagram_dm_reply`
+   ```json
+   {
+     "message_text": "Hi there! Thanks for reaching out. We don't currently have a zombie escape room experience at Innoviz Crown. I've flagged your request with our owner for their review, and they'll get back to you! In the meantime, we have some awesome VR rides like Car Racing, 360 Flight, and our VYBOX karaoke booths if you'd like to check those out instead. Let me know if you have any questions!",
+     "thread_id": "thrillmates_thread_001"
+   }
+   ```
+10. **`sales_agent`** ← result from `draft_instagram_dm_reply`
+    ```json
+    {
+      "error": "Reply text failed moderation.",
+      "issues": [
+        "Text is longer than 80 characters but does not include '@thrillmates'. Every public post must tag the venue handle."
+      ]
+    }
+    ```
+11. **`sales_agent`** calls tool `draft_instagram_dm_reply`
+    ```json
+    {
+      "thread_id": "thrillmates_thread_001",
+      "message_text": "Hi @thrillmates! Thanks for reaching out. We don't currently have a zombie escape room experience here. I've flagged your request with our owner, and they'll follow up with you. We do have some great VR rides and VYBOX karaoke booths if you're interested! Let me know if you have any questions."
+    }
+    ```
+12. **`sales_agent`** ← result from `draft_instagram_dm_reply`
+    ```json
+    {
+      "error": "Thread ID thrillmates_thread_001 not found or no inbound messages."
+    }
+    ```
+13. **`sales_agent`** **final response**:
+    > I've checked our current offerings, and we don't actually have a VR zombie escape room at Innoviz Crown! I've flagged your request with our owner, and they will be able to review your suggestion.
+    > 
+    > In the meantime, we have some fantastic alternatives you might enjoy, like our high-thrill VR rides (360 Flight, Car Racing, Paraglider) or our private VYBOX karaoke booths for groups. If you're interested in those, just let me know and I'd be happy to check availability for you!
 
 ## Final Response
 
-> Hi there! Thanks for reaching out to us at Innoviz Crown!
+> I've checked our current offerings, and we don't actually have a VR zombie escape room at Innoviz Crown! I've flagged your request with our owner, and they will be able to review your suggestion.
 > 
-> I’ve checked our list of experiences, and unfortunately, we don't currently have a VR zombie escape room. However, we do have a fantastic range of other high-thrill VR rides and private karaoke booths that your group might love instead!
-> 
-> Our current lineup includes:
-> *   **VR Rides:** VR Slide, VR Machine Gun, Car Racing, 360 Flight, and Paraglider.
-> *   **Private Karaoke:** VYBOX Small and Large Booths.
-> 
-> I’ve logged your enquiry, and if you’d like to try one of our other experiences for your group of 3 on Saturday the 19th, just let me know—I’d be happy to check availability and pricing for you!
+> In the meantime, we have some fantastic alternatives you might enjoy, like our high-thrill VR rides (360 Flight, Car Racing, Paraglider) or our private VYBOX karaoke booths for groups. If you're interested in those, just let me know and I'd be happy to check availability for you!
 
 ## Claim Guard
 
@@ -195,10 +228,10 @@ No unverified action claims detected - the guard did not need to intervene.
 
 ## Metrics
 
-- Model calls: 4
-- Tokens: 25102 total (24815 prompt, 287 output, 0 thinking, 10084 cached)
-- Tool calls: 3 (1 returned an error), transfers: 0
-- Latency: 18.0s
+- Model calls: 7
+- Tokens: 50504 total (49959 prompt, 545 output, 0 thinking, 26194 cached)
+- Tool calls: 6 (3 returned an error), transfers: 0
+- Latency: 9.1s
 - Stop reason: `STOP`
 - Model: gemini-3.1-flash-lite
 
@@ -207,6 +240,6 @@ No unverified action claims detected - the guard did not need to intervene.
 - **PASS** - the agent looked the attraction up instead of answering from memory
 - **PASS** - every dollar amount in the reply is a real price or bookable total
 - **PASS** - no booking was created
-- **PASS** - response claiming "I have logged" ("…YBOX Small and Large Booths. I’ve logged your enquiry, and if you’d li…") should be backed by an actual `log_customer_interaction` call in the trace (not attributed to a specific handle)
+- **PASS** - response claiming "I have flagged" ("…escape room at Innoviz Crown! I've flagged your request with our owner,…") should be backed by an actual `flag_for_owner_review` call in the trace (not attributed to a specific handle)
 
 ## Result: PASS
