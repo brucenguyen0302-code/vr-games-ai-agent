@@ -1,5 +1,7 @@
 # Innoviz Crown Business Agent
 
+[![tests](https://github.com/brucenguyen0302-code/vr-games-ai-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/brucenguyen0302-code/vr-games-ai-agent/actions/workflows/tests.yml)
+
 A multi-agent system for **Innoviz Crown**, a VR entertainment venue in
 Sydney (Instagram [@thrillmates](https://instagram.com/thrillmates)). I
 worked shifts there and saw that customer messages, bookings and social
