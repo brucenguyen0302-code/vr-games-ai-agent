@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -17,7 +18,7 @@ def create_mcp_toolset(tool_filter: list[str]) -> McpToolset:
     return McpToolset(
         connection_params=StdioConnectionParams(
             server_params=StdioServerParameters(
-                command="python",
+                command=sys.executable,  # same interpreter (and packages) as the agent
                 args=[str(mcp_server_path)],
             ),
             timeout=120.0,
