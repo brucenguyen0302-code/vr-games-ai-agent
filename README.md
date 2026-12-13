@@ -8,9 +8,7 @@ and creates bookings against the venue database, generates on-brand images
 and video scripts, and schedules social posts - with every publish gated
 behind explicit owner approval. Outbound sends are simulated by default:
 DM replies and TikTok posts always are, and Instagram publishing only goes
-live once `IG_USER_ID`/`IG_ACCESS_TOKEN` are configured. It was built by a
-member of the venue's own staff to automate marketing and front-desk work
-they currently do by hand.
+live once `IG_USER_ID`/`IG_ACCESS_TOKEN` are configured.
 
 ## Architecture
 
