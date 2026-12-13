@@ -33,6 +33,7 @@ def dt(days: int, hour: int, minute: int = 0) -> str:
 # Schema
 # ---------------------------------------------------------------------------
 SCHEMA_SQL = """
+DROP TABLE IF EXISTS dm_drafts;
 DROP TABLE IF EXISTS auto_flagged_messages;
 DROP TABLE IF EXISTS customer_interactions;
 DROP TABLE IF EXISTS scheduled_posts;
@@ -116,6 +117,18 @@ CREATE TABLE approvals (
     decided_at   TEXT,              -- ISO 8601
     decided_by   TEXT,
     note         TEXT
+);
+
+-- Replies drafted by sales_agent. Nothing reaches the customer until a person
+-- sends the draft from owner_console.py or the Gradio owner tab.
+CREATE TABLE dm_drafts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id    TEXT    NOT NULL,
+    message_text TEXT    NOT NULL,
+    status       TEXT    NOT NULL CHECK(status IN ('pending_approval', 'sent', 'discarded')),
+    created_at   TEXT    NOT NULL,  -- ISO 8601, Sydney time
+    decided_at   TEXT,
+    decided_by   TEXT
 );
 
 -- Tracks which externally sourced messages/comments have already triggered
