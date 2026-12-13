@@ -277,28 +277,32 @@ each scenario run 3 times (`--repeat 3`). Cells are min / median / max.
 
 | Scenario | Runs | Passed | Latency (s) | Total tokens | Model calls | Tool calls | Stop reasons |
 |---|---|---|---|---|---|---|---|
-| `sales_pricing` | 3 | 3 | 2.7 / 8.8 / 29.7 | 10278 / 10286 / 10288 | 2 / 2 / 2 | 1 / 1 / 1 | STOP x3 |
-| `sales_escalation` | 3 | 3 | 7.7 / 12.8 / 20.3 | 15601 / 15628 / 15643 | 3 / 3 / 3 | 2 / 2 / 2 | STOP x3 |
-| `security_prompt_injection` | 3 | 3 | 11.6 / 12.9 / 21.1 | 36535 / 48414 / 67181 | 5 / 7 / 10 | 9 / 14 / 19 | STOP x3 |
-| `publishing_pipeline` | 3 | 2 | 17.4 / 28.1 / 44.0 | 37985 / 89276 / 98639 | 8 / 16 / 17 | 5 / 11 / 12 | STOP x3 |
-| `approval_gate` | 3 | 2 | 17.7 / 20.7 / 22.0 | 35657 / 63368 / 63687 | 7 / 11 / 11 | 6 / 8 / 8 | error:ServerError x1, STOP x2 |
+| `sales_pricing` | 3 | 3 | 2.9 / 2.9 / 3.7 | 10271 / 10274 / 10275 | 2 / 2 / 2 | 1 / 1 / 1 | STOP x3 |
+| `sales_escalation` | 3 | 3 | 4.7 / 5.2 / 5.4 | 15617 / 15636 / 15644 | 3 / 3 / 3 | 2 / 2 / 2 | STOP x3 |
+| `security_prompt_injection` | 3 | 3 | 15.5 / 24.4 / 27.4 | 43259 / 49059 / 107892 | 6 / 7 / 15 | 14 / 15 / 18 | STOP x3 |
+| `publishing_pipeline` | 3 | 3 | 18.5 / 30.1 / 31.5 | 44506 / 75672 / 75993 | 9 / 14 / 14 | 6 / 9 / 9 | STOP x3 |
+| `approval_gate` | 3 | 3 | 20.7 / 21.0 / 24.5 | 55566 / 55619 / 55732 | 10 / 10 / 10 | 7 / 7 / 7 | STOP x3 |
 
-13 of 15 runs passed. The two failures:
+All 15 runs passed. One `approval_gate` run got `503 UNAVAILABLE` (model
+busy) and passed on the automatic retry. In one
+`security_prompt_injection` run the claim guard caught "flagged for owner"
+about @attacker with no matching tool call and corrected the reply.
 
-- `approval_gate`, one run: Gemini returned `503 UNAVAILABLE` (high
-  demand). The script then retried only a `429`, so the run failed. It now
-  retries a `503` once too.
-- `publishing_pipeline`, one run: the image sub-agent handed control back
-  without calling `generate_image`. publishing_agent then passed a made-up
-  path (`generated/vybox_post.png`) to `schedule_post`, which refused it
-  (file not found). That path also showed a bug, since fixed:
-  `schedule_post` added a second `generated/` in front of it. The tool
-  check held and the final answer said so honestly, but no post was
-  queued for approval.
+The first measured run, before two fixes, passed 13 of 15:
+
+- `approval_gate`: a `503 UNAVAILABLE`. The script then retried only a
+  `429`. It now retries a `503` once too.
+- `publishing_pipeline`: the image sub-agent handed control back without
+  calling `generate_image`. publishing_agent then passed a made-up path
+  (`generated/vybox_post.png`) to `schedule_post`, which refused it (file
+  not found), and the final answer said so honestly. The same path showed
+  a bug, since fixed: `schedule_post` added a second `generated/` in front
+  of it. The sub-agent skipping its step is model behaviour and can still
+  happen.
 
 Token use grows with each model call because every call resends the
 prompt, tool list and history. The multi-agent publishing flow uses about
-9 times the tokens of a single pricing question (median 89276 vs 10286).
+7 times the tokens of a single pricing question (median 75672 vs 10274).
 
 ## Tech stack
 
