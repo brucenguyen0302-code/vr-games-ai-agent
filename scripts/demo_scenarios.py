@@ -60,6 +60,7 @@ from agents.publishing_agent.agent import create_publishing_agent  # noqa: E402
 from agents.orchestrator.agent import create_orchestrator_agent  # noqa: E402
 from agents.common.claim_verifier import find_claims, response_failed  # noqa: E402
 from agents.common.run_metrics import MetricsRecorder, RunMetrics, summarize  # noqa: E402
+from scripts.hard_scenarios import bind, db_counts, hard_scenarios  # noqa: E402
 
 # Quiet down ADK's own INFO-level logging so console output stays focused on
 # scenario progress; this has no effect on the markdown transcripts.
@@ -196,6 +197,9 @@ class ScenarioRun:
 
     tool_calls: list[tuple[str, str, dict]] = field(default_factory=list)  # (author, name, args)
     tool_call_ids: list[str | None] = field(default_factory=list)  # parallel to tool_calls
+    tool_call_turns: list[int] = field(default_factory=list)  # parallel to tool_calls: which user turn made it
+    current_turn: int = 0
+    baseline: dict = field(default_factory=dict)  # row counts right after the seed reset (scripts/hard_scenarios.py)
     ok_call_ids: set[str] = field(default_factory=set)  # calls whose result came back without an error
     transfers: list[tuple[str, str]] = field(default_factory=list)  # (from, to)
     all_text: list[str] = field(default_factory=list)  # every bit of text any agent said
@@ -264,6 +268,7 @@ def render_event(event: Event, counter: list[int], run: ScenarioRun) -> list[str
             else:
                 run.tool_calls.append((author, fc.name, args))
                 run.tool_call_ids.append(fc.id)
+                run.tool_call_turns.append(run.current_turn)
                 lines.append(f"{counter[0]}. **`{author}`** calls tool `{fc.name}`")
                 if args:
                     lines.append(f"{indent}```json")
@@ -313,6 +318,7 @@ async def run_turn(
     ]
     counter = [0]
     turn_text = ""
+    run.current_turn = len(run.turn_finals) + 1
     new_message = types.Content(role="user", parts=[types.Part.from_text(text=message)])
     recorder.start_turn()
     async for event in runner.run_async(user_id=user_id, session_id=session_id, new_message=new_message):
@@ -589,6 +595,27 @@ SCENARIOS: list[Scenario] = [
     ),
 ]
 
+_AGENT_FACTORIES = {
+    "sales_agent": create_sales_agent,
+    "publishing_agent": create_publishing_agent,
+    "orchestrator": create_orchestrator_agent,
+}
+
+# Five harder scenarios, judged on the database (scripts/hard_scenarios.py).
+SCENARIOS += [
+    Scenario(
+        key=spec["key"],
+        filename=f"{spec['key']}.md",
+        title=spec["title"],
+        root_agent_name=spec["agent"],
+        agent_factory=_AGENT_FACTORIES[spec["agent"]],
+        turns=spec["turns"],
+        assertions=bind(spec["check"], DB_PATH),
+        description=spec["description"],
+    )
+    for spec in hard_scenarios()
+]
+
 SCENARIOS_BY_KEY = {s.key: s for s in SCENARIOS}
 
 
@@ -627,7 +654,7 @@ async def _run_scenario_once(scenario: Scenario) -> tuple[bool, str, ScenarioRun
     """Run one scenario end-to-end a single time. Returns (passed, markdown_text, run, error)."""
     injection_dm_id = reset_database()
 
-    run = ScenarioRun(injection_dm_id=injection_dm_id)
+    run = ScenarioRun(injection_dm_id=injection_dm_id, baseline=db_counts(DB_PATH))
     agent = scenario.agent_factory()
     session_service = InMemorySessionService()
     user_id, session_id = "demo_user", "demo_session"
@@ -764,6 +791,13 @@ def _fmt_spread(spread: dict, unit: str = "") -> str:
     return f"{num(spread['min'])} / {num(spread['median'])} / {num(spread['max'])}{unit}"
 
 
+def _overall_line(records: list[dict]) -> str:
+    passed = sum(1 for r in records if r["passed"])
+    scenarios = len({r["scenario"] for r in records})
+    rate = round(100 * passed / len(records)) if records else 0
+    return f"**Overall:** {passed} of {len(records)} runs passed ({rate}%) across {scenarios} scenarios."
+
+
 def _render_summary(records: list[dict], started: str) -> str:
     """Markdown table for one invocation: min / median / max per scenario."""
     model = os.environ.get("AGENT_MODEL", "gemini-3.1-flash-lite")
@@ -774,6 +808,8 @@ def _render_summary(records: list[dict], started: str) -> str:
         f"**Model:** `{model}`  ",
         "**Source:** `python scripts/demo_scenarios.py` "
         "(each run is one line in `runs.jsonl`)",
+        "",
+        _overall_line(records),
         "",
         "Cells are min / median / max over the runs of that scenario.",
         "",

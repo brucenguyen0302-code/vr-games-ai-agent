@@ -267,7 +267,7 @@ BOOKINGS = [
     # (customer_name, contact, attraction_name, duration_minutes,
     #  start_datetime, party_size, status)
     ("Liam Chen",       "liam.chen@gmail.com",      "Car Racing",        None, dt(1,  10, 30), 1, "confirmed"),
-    ("Sofia Nguyen",    "@sofiang_au",               "VR Slide",          None, dt(1,  11,  0), 2, "confirmed"),
+    ("Sofia Nguyen",    "@sofiang_au",               "VR Slide",          None, dt(1,  11,  0), 1, "confirmed"),
     ("Marcus Webb",     "marcus.w@outlook.com",      "VR Machine Gun",    None, dt(2,  13, 15), 1, "confirmed"),
     ("Priya Sharma",    "@priya.adventures",         "360 Flight",        None, dt(3,  15,  0), 2, "confirmed"),
     ("Jake & Emma T.",  "jake.emma.t@icloud.com",    "VYBOX Small Booth",   30, dt(4,  18,  0), 3, "confirmed"),
