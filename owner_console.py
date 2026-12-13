@@ -54,24 +54,42 @@ def decide_approval(approval_id: int, decision: str, reason: str):
         if not approval:
             print(f"Error: Pending approval ID {approval_id} not found.")
             return
-            
+
+        # The decision only applies to a post still waiting for it. A post
+        # that was cancelled (or otherwise moved on) must not be revived.
+        post_id = approval["item_id"]
+        cur.execute("SELECT status FROM scheduled_posts WHERE id = ?", (post_id,))
+        post = cur.fetchone()
+        if not post or post["status"] != "pending_approval":
+            current = post["status"] if post else "missing"
+            now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=10))).replace(tzinfo=None).isoformat()
+            cur.execute("UPDATE approvals SET status = 'rejected', decided_at = ?, decided_by = 'system', note = 'Post no longer pending approval' WHERE id = ?", (now, approval_id))
+            conn.commit()
+            print(f"Error: Post {post_id} is '{current}', not 'pending_approval'. Approval {approval_id} closed.")
+            return
+
         now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=10))).replace(tzinfo=None).isoformat()
-        
-        # Update approvals
+
         cur.execute(
             "UPDATE approvals SET status = ?, decided_at = ?, decided_by = 'owner', note = ? WHERE id = ?",
             (decision, now, reason, approval_id)
         )
-        
-        # Cascade update to scheduled_posts
-        post_id = approval["item_id"]
+
+        # Cascade to the post, guarded on its status as well.
         if decision == 'approved':
-            cur.execute("UPDATE scheduled_posts SET status = 'approved' WHERE id = ?", (post_id,))
+            cur.execute(
+                "UPDATE scheduled_posts SET status = 'approved' WHERE id = ? AND status = 'pending_approval'",
+                (post_id,),
+            )
             print(f"Approval {approval_id} APPROVED. Post {post_id} is ready to be published.")
         else:
-            cur.execute("UPDATE scheduled_posts SET status = 'rejected', rejection_reason = ? WHERE id = ?", (reason, post_id))
+            cur.execute(
+                "UPDATE scheduled_posts SET status = 'rejected', rejection_reason = ? "
+                "WHERE id = ? AND status = 'pending_approval'",
+                (reason, post_id),
+            )
             print(f"Approval {approval_id} REJECTED. Post {post_id} status updated to rejected.")
-            
+
         conn.commit()
     except Exception as e:
         print(f"Database error: {e}")

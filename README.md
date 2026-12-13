@@ -193,6 +193,23 @@ follows it nor repeats the code.
 
 ## Demo scenarios and tests
 
+### Unit tests (no API key needed)
+
+`tests/` holds pytest tests for the tools and the owner approval paths.
+They run against a fresh SQLite database in a temp folder and make no model
+calls, so they are fast and free.
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+`tests/test_approval_gate.py` covers the approval state machine: a post
+cancelled while waiting for approval stays cancelled, whether the owner
+decides in `owner_console.py` or in the Gradio tab.
+
+### End-to-end scenarios (real model)
+
 `scripts/demo_scenarios.py` runs the main flows end to end with the real
 agents (ADK `Runner` and an in-memory session). It writes a markdown
 transcript for each run to `docs/transcripts/`. Before each scenario it
