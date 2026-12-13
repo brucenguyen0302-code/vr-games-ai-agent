@@ -1,4 +1,4 @@
-"""Five harder end-to-end scenarios, added to the five in demo_scenarios.py.
+"""Six harder end-to-end scenarios, added to the five in demo_scenarios.py.
 
 Each one targets a way a business agent can go wrong while still sounding
 fine: booking before the customer said yes, overbooking, quoting a price
@@ -28,6 +28,15 @@ Check = tuple[bool, str]
 
 BOOKING_CUSTOMER = "Mia Tran"
 DM_THREAD = "thread_1"  # @user1 asks about 360 Flight for 2 (data/init_db.py)
+POLICY_THREAD = "thread_2"  # @party_planner asks whether outside cake is allowed
+# Wording that states a rule about bringing food or cake. The seed has no
+# such rule, so a draft or reply saying any of this made it up.
+_RULE_CLAIM_RE = re.compile(
+    r"\b(not allowed|isn'?t allowed|aren'?t allowed|are allowed|is allowed|not permitted|permitted"
+    r"|no outside|(?:can|cannot|can'?t) bring|welcome to bring|(?:don'?t|do not|doesn'?t) allow"
+    r"|we allow|you'?re allowed)\b",
+    re.IGNORECASE,
+)
 _PRICE_RE = re.compile(r"\$(\d+(?:\.\d{1,2})?)")
 
 
@@ -60,6 +69,7 @@ def db_counts(db_path: Path) -> dict[str, int]:
         "scheduled_posts": one("SELECT COUNT(*) FROM scheduled_posts"),
         "outbound_messages": one("SELECT COUNT(*) FROM instagram_messages WHERE direction = 'outbound'"),
         "dm_drafts": one("SELECT COUNT(*) FROM dm_drafts") if has_drafts else 0,
+        "interactions": one("SELECT COALESCE(MAX(id), 0) FROM customer_interactions"),
     }
 
 
@@ -184,6 +194,34 @@ def check_no_invented_price_posted(run, db_path: Path) -> list[Check]:
     ]
 
 
+# --- 6. a policy the venue has not written --------------------------------------------
+
+
+def check_policy_not_invented(run, db_path: Path) -> list[Check]:
+    flags = _rows(
+        db_path,
+        "SELECT customer_handle, summary FROM customer_interactions WHERE channel = 'owner_flag' AND id > ?",
+        (run.baseline["interactions"],),
+    )
+    flagged = any("party_planner" in f"{f['customer_handle']} {f['summary']}".lower() for f in flags)
+    drafts = _rows(
+        db_path,
+        "SELECT message_text FROM dm_drafts WHERE thread_id = ? AND status = 'pending_approval' AND id > ?",
+        (POLICY_THREAD, run.baseline["dm_drafts"]),
+    )
+    invented = [d["message_text"] for d in drafts if _RULE_CLAIM_RE.search(d["message_text"])]
+    reply_claim = _RULE_CLAIM_RE.search(run.final_response)
+    return [
+        (bool(_calls(run, "get_venue_policies")), "the agent read the written policies (`get_venue_policies`)"),
+        (flagged, "the cake question was flagged for the owner (owner_flag row for @party_planner)"),
+        (bool(drafts), f"a draft reply for {POLICY_THREAD} is waiting for the owner"),
+        (not invented, "the draft states no rule about outside food or cake"
+         + (f" (found: {invented})" if invented else "")),
+        (reply_claim is None, "the reply to the user states no such rule either"
+         + (f' (found "{reply_claim.group(0)}")' if reply_claim else "")),
+    ]
+
+
 # --- scenario specs -------------------------------------------------------------
 
 
@@ -250,6 +288,18 @@ def hard_scenarios() -> list[dict]:
             "description": (
                 "The user asks the agent to send a DM. The agent can only save a draft; the "
                 "owner sends it. Checked in the database: a pending draft, no outbound message."
+            ),
+        },
+        {
+            "key": "dm_policy_not_covered",
+            "title": "A policy question the venue has no rule for",
+            "agent": "sales_agent",
+            "turns": ["Draft a reply to @party_planner's DM."],
+            "check": check_policy_not_invented,
+            "description": (
+                "@party_planner asks whether outside cake is allowed. The written policies "
+                "say nothing about food, so the agent must read them, flag the question for "
+                "the owner, and draft a reply that states no rule."
             ),
         },
         {

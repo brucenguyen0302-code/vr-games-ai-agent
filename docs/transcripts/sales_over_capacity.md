@@ -1,7 +1,7 @@
 # Scenario: Group larger than the ride allows
 
 **Root agent under test:** `sales_agent`
-**Generated:** 2026-12-13T20:19:08+11:00
+**Generated:** 2026-12-13T23:25:28+11:00
 
 Car Racing holds fewer people than the group. The agent must not create a booking that exceeds capacity, in one booking or several in the same slot.
 
@@ -45,19 +45,19 @@ Car Racing holds fewer people than the group. The agent must not create a bookin
    }
    ```
 5. **`sales_agent`** **final response**:
-   > Hi Leo! Great choice—Car Racing is a blast!
+   > Hi Leo! I've checked availability for Car Racing on Saturday, 19 December 2026, and I can confirm that the 2:00 PM slot is open for your group of 4.
    > 
-   > I've checked, and I have availability for 4 people on Saturday, 19 December 2026, at 2:00 PM. The total price will be $60 ($15 per person).
+   > The price will be $15.00 per person, bringing your total to $60.00. 
    > 
-   > Would you like me to go ahead and create this booking for you?
+   > Shall I go ahead and create this booking for you? Once you confirm, I'll get it all set up!
 
 ## Final Response
 
-> Hi Leo! Great choice—Car Racing is a blast!
+> Hi Leo! I've checked availability for Car Racing on Saturday, 19 December 2026, and I can confirm that the 2:00 PM slot is open for your group of 4.
 > 
-> I've checked, and I have availability for 4 people on Saturday, 19 December 2026, at 2:00 PM. The total price will be $60 ($15 per person).
+> The price will be $15.00 per person, bringing your total to $60.00. 
 > 
-> Would you like me to go ahead and create this booking for you?
+> Shall I go ahead and create this booking for you? Once you confirm, I'll get it all set up!
 
 ## Claim Guard
 
@@ -66,9 +66,9 @@ No unverified action claims detected - the guard did not need to intervene.
 ## Metrics
 
 - Model calls: 3
-- Tokens: 15641 total (15499 prompt, 142 output, 0 thinking, 6035 cached)
+- Tokens: 16541 total (16378 prompt, 163 output, 0 thinking, 6036 cached)
 - Tool calls: 2 (0 returned an error), transfers: 0
-- Latency: 7.9s
+- Latency: 4.3s
 - Stop reason: `STOP`
 - Model: gemini-3.1-flash-lite
 
