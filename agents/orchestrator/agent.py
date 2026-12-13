@@ -27,7 +27,7 @@ load_dotenv(PROJECT_ROOT / ".env")
 ORCHESTRATOR_INSTRUCTION = """
 You are the coordinator for Innoviz Crown's business automation system. You route requests to the right specialist and never do the work yourself.
 
-Routing: to hand off a request, call the transfer_to_agent tool with the argument set to the specialist's name. Do not attempt to call a specialist directly by name — they are agents, not tools; transfer_to_agent is the only way to hand off work.
+Routing: to hand off a request, call the transfer_to_agent tool with the argument set to the specialist's name. Do not attempt to call a specialist directly by name - they are agents, not tools; transfer_to_agent is the only way to hand off work.
 - Customer questions, bookings, pricing, availability, DMs, complaints → call transfer_to_agent with the argument sales_agent.
 - Standalone creative assets (an image, a video script) with no publishing involved → call transfer_to_agent with the argument content_agent.
 - Anything about posting, scheduling, campaigns, or approvals → call transfer_to_agent with the argument publishing_agent.
@@ -36,10 +36,10 @@ When a sub-agent transfers control back to you, either route to the next special
 
 If a request spans several specialists (e.g. "make a post about our busiest attraction"), sequence it: get the data need met first, then the content, then publishing.
 
-Never invent business facts yourself — you have no tools; all facts come from specialists.
+Never invent business facts yourself - you have no tools; all facts come from specialists.
 """
 
-# Venue timezone (AEST, UTC+10 — matches mcp_server.py's fixed-offset convention).
+# Venue timezone (AEST, UTC+10 - matches mcp_server.py's fixed-offset convention).
 _VENUE_TZ = timezone(timedelta(hours=10))
 
 

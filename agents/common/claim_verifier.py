@@ -18,11 +18,11 @@ from dataclasses import dataclass
 from typing import Iterable
 
 # LLM output commonly uses a curly apostrophe (’, U+2019) instead of a
-# straight one (') in contractions like "I've" — match both.
+# straight one (') in contractions like "I've" - match both.
 _APOS_VE = r"(?:'ve|’ve)"
 
 # Verbs like "booked"/"scheduled" show up in legitimate future/conditional
-# phrasing too ("help you get that booked") which is not a claim at all —
+# phrasing too ("help you get that booked") which is not a claim at all -
 # require an explicit past-tense construction around the verb so only real
 # "this already happened" narration matches.
 _PAST_CLAIM = (
@@ -44,7 +44,7 @@ def _past_claim(verb: str) -> re.Pattern:
 # fragment ("flagged for owner", bare "escalated"/"logged") that could sit
 # in many different sentence shapes. Only `personal` matches can be
 # confidently rewritten in place with a matching "I recommend ..." replacement
-# — bare fragments get neutralized with a generic substitute instead, since
+# - bare fragments get neutralized with a generic substitute instead, since
 # we can't tell what grammatical role they're playing in the sentence.
 #
 # Ordered most-specific first: the personal variants are tried before their
@@ -61,7 +61,7 @@ _CLAIM_PATTERNS: list[tuple[re.Pattern, str, str, bool]] = [
     (_past_claim("scheduled"), "schedule_post", "scheduled", False),
 ]
 
-# Matches an itemized entry that names a handle in its header — model output
+# Matches an itemized entry that names a handle in its header - model output
 # has used all of "*   **@party_planner (...):**", "1. **@user1 ...**",
 # a bare "**@user1 (...):**" with no list marker, and "*   **To @user1:**"
 # with a filler word before the mention, across different runs of the exact
@@ -72,7 +72,7 @@ _HANDLE_HEADER_RE = re.compile(
     r"(?m)^[ \t]*(?:(?:[*\-]|\d+[.)])[ \t]+)?\*\*(?:[A-Za-z]+[ \t]+){0,3}@([A-Za-z0-9_.]+)"
 )
 # A blank line NOT followed by another handle header marks the end of the
-# itemized block — text after it (e.g. a trailing "**Note:** ..." summary)
+# itemized block - text after it (e.g. a trailing "**Note:** ..." summary)
 # is back to top-level narrative and shouldn't be attributed to the last item.
 _LIST_EXIT_RE = re.compile(
     r"\n[ \t]*\n(?![ \t]*(?:(?:[*\-]|\d+[.)])[ \t]+)?\*\*(?:[A-Za-z]+[ \t]+){0,3}@)"
@@ -82,7 +82,7 @@ _LIST_EXIT_RE = re.compile(
 def _handle_sections(text: str) -> list[tuple[str, int, int]]:
     """Best-effort split of a response into (handle, start, end) spans, one
     per itemized customer/DM entry. Returns [] if the response isn't
-    structured as a per-handle list (e.g. a single-customer conversation) —
+    structured as a per-handle list (e.g. a single-customer conversation) -
     callers should fall back to a global check in that case."""
     headers = list(_HANDLE_HEADER_RE.finditer(text))
     sections: list[tuple[str, int, int]] = []
@@ -132,7 +132,7 @@ def find_claims(text: str, tool_calls: Iterable[tuple[str, dict]]) -> list[Claim
     producing this response).
 
     Claims inside an itemized "@handle" section are correlated against tool
-    calls whose arguments reference that same handle — a flag_for_owner_review
+    calls whose arguments reference that same handle - a flag_for_owner_review
     call for one customer doesn't verify a claim about a different one.
     Claims that can't be attributed to a handle fall back to a coarser
     "was this tool called at all" check.
@@ -180,7 +180,7 @@ def unverified(claims: Iterable[Claim]) -> list[Claim]:
 # Gerund for claims we can confidently rewrite in place (the match already
 # includes its own "I have/I've" subject, e.g. "I have flagged your question
 # about our cake policy" -> "I recommend flagging your question about our
-# cake policy"). Deliberately just the bare gerund with no trailing object —
+# cake policy"). Deliberately just the bare gerund with no trailing object -
 # the original sentence already supplies the object right after the match,
 # so adding our own here would duplicate it instead of composing with it.
 _GERUND_BY_LABEL = {
@@ -221,13 +221,13 @@ def rewrite_response(text: str, claims: Iterable[Claim]) -> str:
         out = out[: c.start] + replacement + out[c.end :]
 
     # Describe what was corrected by tool name, not by quoting the original
-    # claim labels verbatim ("I have flagged", "logged", ...) — those labels
+    # claim labels verbatim ("I have flagged", "logged", ...) - those labels
     # are literally the trigger phrases this same detector looks for, so
     # quoting them here would make the note itself look like a fresh
     # unverified claim the next time this text is scanned.
     affected_tools = ", ".join(sorted({c.tool_name for c in bad}))
     note = (
         f"\n\n_(Guard note: {len(bad)} claim(s) above weren't backed by a "
-        f"completed action yet and were adjusted for accuracy — affected: {affected_tools}.)_"
+        f"completed action yet and were adjusted for accuracy - affected: {affected_tools}.)_"
     )
     return out + note
