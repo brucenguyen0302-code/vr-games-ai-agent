@@ -1,3 +1,17 @@
+---
+title: Innoviz Crown Business Agent
+emoji: 🎮
+colorFrom: purple
+colorTo: pink
+sdk: gradio
+sdk_version: 6.20.0
+python_version: "3.11"
+app_file: app.py
+pinned: false
+license: mit
+short_description: Multi-agent business assistant with an MCP tool layer
+---
+
 # Innoviz Crown Business Agent
 
 [![tests](https://github.com/brucenguyen0302-code/vr-games-ai-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/brucenguyen0302-code/vr-games-ai-agent/actions/workflows/tests.yml)
@@ -377,6 +391,8 @@ pip install -r requirements.txt   # versions are pinned
 #   GOOGLE_GENAI_USE_VERTEXAI=... # optional
 #   IG_USER_ID=...                # optional, turns on real Instagram publishing
 #   IG_ACCESS_TOKEN=...           # optional, needed with IG_USER_ID
+#   APP_USERNAME=... APP_PASSWORD=...  # optional locally, required on a Space
+#   AGENT_MAX_LLM_CALLS=...       # optional, model calls per chat turn (default 30)
 
 # 3. Create the database (drops and recreates all tables)
 python data/init_db.py
@@ -396,6 +412,30 @@ python owner_console.py
 # 8. Run the demo scenarios
 python scripts/demo_scenarios.py
 ```
+
+### Deploying to Hugging Face Spaces
+
+The block at the top of this README is the Space config (Gradio SDK,
+`app.py`, Python 3.11). To deploy:
+
+1. Create a Space with the Gradio SDK and push this repository to it.
+2. In the Space settings, add these **secrets**:
+   - `GOOGLE_API_KEY`: a key on the Gemini free tier. Do not turn on
+     billing for that project, so usage cannot cost money.
+   - `APP_USERNAME` and `APP_PASSWORD`: the login for the whole app. On a
+     Space the app refuses to start without them, because the owner tab
+     can approve posts and send DMs.
+   - `HF_TOKEN` (optional): real images. Without it, or when the free
+     credits run out, a placeholder image is used.
+3. Do **not** set `IG_USER_ID` / `IG_ACCESS_TOKEN`. Without them nothing
+   is posted or sent to Instagram.
+
+Each chat turn may make at most 30 model calls (`AGENT_MAX_LLM_CALLS`).
+The heaviest eval scenario needs 16; ADK's own default is 500. A turn that
+hits the cap stops with a clear message instead of spending the quota.
+
+The database and generated images live on the Space's disk, which resets
+on every restart: the demo starts again from the sample data each time.
 
 ## Lessons learned
 
