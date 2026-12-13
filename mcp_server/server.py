@@ -1658,11 +1658,15 @@ def schedule_post(platform: str, caption: str, image_path: str, scheduled_dateti
             )
         }
 
-    # Verify image exists in generated/
+    # Verify image exists in generated/. A relative path may be written as
+    # "x.png" or "generated/x.png": don't add a second "generated/".
     img_path = Path(image_path)
     if not img_path.is_absolute():
-        img_path = PROJECT_ROOT / "generated" / image_path
-    
+        parts = [p for p in img_path.parts if p != "."]
+        if parts and parts[0] == "generated":
+            parts = parts[1:]
+        img_path = PROJECT_ROOT.joinpath("generated", *parts)
+
     try:
         img_path.resolve().relative_to((PROJECT_ROOT / "generated").resolve())
     except ValueError:

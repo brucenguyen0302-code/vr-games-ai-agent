@@ -205,4 +205,33 @@ def test_demo_summary_table_shows_min_median_max() -> None:
     table = demo._render_summary([record(2.0, 1000), record(3.5, 1500, retried=True), record(4.0, 1200)], "now")
 
     assert "| `sales_pricing` | 3 | 3 | 2 / 3.5 / 4 | 1000 / 1200 / 1500 | 1 / 1 / 1 | 0 / 0 / 0 | STOP x3 |" in table
-    assert "1 run(s) hit the free-tier rate limit" in table
+    assert "1 run(s) hit a temporary model API error (429 or 503)" in table
+
+
+def _load_demo():
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent.parent / "scripts" / "demo_scenarios.py"
+    spec = importlib.util.spec_from_file_location("demo_scenarios_retry_test", path)
+    demo = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = demo
+    spec.loader.exec_module(demo)
+    return demo
+
+
+def test_demo_retries_a_busy_model_as_well_as_a_rate_limit() -> None:
+    """A live run failed on Gemini's 503 UNAVAILABLE ("high demand"). Like a
+    429, it says nothing about the agent: retry it once."""
+    from google.genai import errors
+
+    demo = _load_demo()
+    busy = errors.ServerError(503, {"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}})
+    limited = errors.ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}})
+    bad_request = errors.ClientError(400, {"error": {"code": 400, "message": "bad", "status": "INVALID_ARGUMENT"}})
+
+    assert demo._retryable_api_error(busy) == "503 UNAVAILABLE"
+    assert demo._retryable_api_error(limited) == "429 RESOURCE_EXHAUSTED"
+    assert demo._retryable_api_error(bad_request) is None
+    assert demo._retryable_api_error(ValueError("boom")) is None
