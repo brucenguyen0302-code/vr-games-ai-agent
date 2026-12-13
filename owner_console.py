@@ -1,6 +1,7 @@
 import sqlite3
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 import sys
 import shlex
 
@@ -62,13 +63,13 @@ def decide_approval(approval_id: int, decision: str, reason: str):
         post = cur.fetchone()
         if not post or post["status"] != "pending_approval":
             current = post["status"] if post else "missing"
-            now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=10))).replace(tzinfo=None).isoformat()
+            now = datetime.now(ZoneInfo("Australia/Sydney")).replace(tzinfo=None).isoformat()
             cur.execute("UPDATE approvals SET status = 'rejected', decided_at = ?, decided_by = 'system', note = 'Post no longer pending approval' WHERE id = ?", (now, approval_id))
             conn.commit()
             print(f"Error: Post {post_id} is '{current}', not 'pending_approval'. Approval {approval_id} closed.")
             return
 
-        now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=10))).replace(tzinfo=None).isoformat()
+        now = datetime.now(ZoneInfo("Australia/Sydney")).replace(tzinfo=None).isoformat()
 
         cur.execute(
             "UPDATE approvals SET status = ?, decided_at = ?, decided_by = 'owner', note = ? WHERE id = ?",

@@ -22,6 +22,7 @@ import logging
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +45,7 @@ GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY")
 HF_TOKEN = os.environ.get("HF_TOKEN")
 AGENT_MODEL = os.environ.get("AGENT_MODEL", "gemini-3.1-flash-lite")
 
-_VENUE_TZ = timezone(timedelta(hours=10))  # AEST - matches mcp_server.py's convention
+_VENUE_TZ = ZoneInfo("Australia/Sydney")  # AEST/AEDT, same clock as mcp_server.py
 
 logger.info(
     "Storage: %s. On Hugging Face Spaces (free tier) this directory is EPHEMERAL - "
@@ -480,7 +481,7 @@ def build_demo() -> gr.Blocks:
             refresh_btn = gr.Button("🔄 Refresh")
             pending_state = gr.State([])
             table = gr.Dataframe(
-                headers=["ID", "Platform", "Scheduled (AEST)", "Requested At", "Caption"],
+                headers=["ID", "Platform", "Scheduled (Sydney time)", "Requested At", "Caption"],
                 datatype=["number", "str", "str", "str", "str"],
                 column_widths=["70px", "100px", "170px", "170px", "auto"],
                 interactive=False,
