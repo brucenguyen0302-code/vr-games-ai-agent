@@ -251,7 +251,7 @@ hit a `429`. The script pauses between scenarios and retries once after a
 
 ## Tech stack
 
-- **Google ADK** (`google-adk`): `LlmAgent`, `sub_agents`,
+- **Google ADK 2.5** (`google-adk`): `LlmAgent`, `sub_agents`,
   `transfer_to_agent`, `InstructionProvider`, `after_agent_callback`
 - **MCP Python SDK** (`mcp[cli]`, `FastMCP`): stdio tool server
 - **Gemini**: model set by the `AGENT_MODEL` env var, default
@@ -273,7 +273,7 @@ Needs **Python 3.11** (the version I developed and tested with).
 # 1. Environment
 conda create -n vr-agent python=3.11
 conda activate vr-agent
-pip install -r requirements.txt
+pip install -r requirements.txt   # versions are pinned
 
 # 2. Create a .env file in the project root:
 #   GOOGLE_API_KEY=...            # required, for Gemini
