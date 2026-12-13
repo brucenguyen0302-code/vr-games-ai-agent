@@ -235,3 +235,18 @@ def test_demo_retries_a_busy_model_as_well_as_a_rate_limit() -> None:
     assert demo._retryable_api_error(limited) == "429 RESOURCE_EXHAUSTED"
     assert demo._retryable_api_error(bad_request) is None
     assert demo._retryable_api_error(ValueError("boom")) is None
+
+
+def test_demo_summary_gives_an_overall_pass_rate() -> None:
+    demo = _load_demo()
+
+    def record(key: str, passed: bool) -> dict:
+        rec = MetricsRecorder(clock=FakeClock(0.0, 1.0))
+        rec.start_turn()
+        rec.observe(_event(_text("ok"), usage=_usage(90, 10), finish="STOP"))
+        rec.end_turn()
+        return {"scenario": key, "passed": passed, "metrics": rec.finish().to_dict()}
+
+    records = [record("a", True), record("a", True), record("b", False), record("b", True)]
+
+    assert "**Overall:** 3 of 4 runs passed (75%) across 2 scenarios." in demo._render_summary(records, "now")

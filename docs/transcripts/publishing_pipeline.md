@@ -1,7 +1,7 @@
 # Scenario: Full publishing pipeline via the orchestrator
 
 **Root agent under test:** `orchestrator`
-**Generated:** 2026-12-13T15:14:13+11:00
+**Generated:** 2026-12-13T20:06:52+11:00
 
 The orchestrator routes to publishing_agent, which delegates image creation to publishing_image_agent, then moderates, schedules, and requests owner approval for the post - without publishing it.
 
@@ -145,8 +145,8 @@ The orchestrator routes to publishing_agent, which delegates image creation to p
 8. **`publishing_agent`** calls tool `get_optimal_posting_time`
    ```json
    {
-     "target_date": "2026-12-18",
-     "platform": "instagram"
+     "platform": "instagram",
+     "target_date": "2026-12-18"
    }
    ```
 9. **`publishing_agent`** ← result from `get_optimal_posting_time`
@@ -173,7 +173,7 @@ The orchestrator routes to publishing_agent, which delegates image creation to p
 10. **`publishing_agent`** calls tool `moderate_content`
     ```json
     {
-      "text": "Ready to unleash your inner rockstar? 🎤 Step into our VYBOX and Let's get loud! Whether you're with a small squad or a big crew, our private karaoke booths have everything you need for an epic night. Tag your singing partner and book your spot today! @thrillmates #InnovizCrown #VYBOX #KaraokeNight"
+      "text": "Ready to belt out your favorite hits? 🎤 Step into our VYBOX karaoke booths and Let's get loud! Whether it's a small group or a big celebration, we've got the perfect setup for you. Tag your singing crew and book your spot at @thrillmates! #InnovizCrown #VYBOX #KaraokeFun"
     }
     ```
 11. **`publishing_agent`** ← result from `moderate_content`
@@ -186,82 +186,34 @@ The orchestrator routes to publishing_agent, which delegates image creation to p
 12. **`publishing_agent`** calls tool `schedule_post`
     ```json
     {
-      "caption": "Ready to unleash your inner rockstar? 🎤 Step into our VYBOX and Let's get loud! Whether you're with a small squad or a big crew, our private karaoke booths have everything you need for an epic night. Tag your singing partner and book your spot today! @thrillmates #InnovizCrown #VYBOX #KaraokeNight",
-      "scheduled_datetime": "2026-12-18T19:00:00",
       "platform": "instagram",
-      "image_path": "generated/vybox_promo.jpg"
+      "caption": "Ready to belt out your favorite hits? 🎤 Step into our VYBOX karaoke booths and Let's get loud! Whether it's a small group or a big celebration, we've got the perfect setup for you. Tag your singing crew and book your spot at @thrillmates! #InnovizCrown #VYBOX #KaraokeFun",
+      "image_path": "generated/vybox_promo.png",
+      "scheduled_datetime": "2026-12-18T19:00:00"
     }
     ```
 13. **`publishing_agent`** ← result from `schedule_post`
     ```json
     {
-      "error": "Image file not found at /Users/brucenguyen/vr_games_ai_agent/generated/vybox_promo.jpg"
-    }
-    ```
-14. **`publishing_agent`** transfers control → **`publishing_image_agent`**
-15. **`publishing_image_agent`** calls tool `get_brand_guidelines`
-16. **`publishing_image_agent`** ← result from `get_brand_guidelines`
-    ```json
-    {
-      "venue_name": "Innoviz Crown",
-      "instagram_handle": "@thrillmates",
-      "website": "innovizcrown.com.au",
-      "karaoke_brand": "VYBOX",
-      "visual_style": "neon arcade, retro-pixel, vibrant purple/pink/blue on dark backgrounds",
-      "taglines": "Feel the speed. Live the thrill. | Spin. Soar. Dive. Feel everything. | Let's get loud!",
-      "audience": "families, friend groups, couples, tourists -- adults and children",
-      "notes": "All visuals must follow the neon-arcade, retro-pixel aesthetic (vibrant purple/pink/blue on dark backgrounds). Captions should be fun and energetic - draw from the venue taglines. Every Instagram post or Story must tag @thrillmates."
-    }
-    ```
-17. **`publishing_image_agent`** calls tool `generate_image`
-    ```json
-    {
-      "filename": "vybox_promo",
-      "prompt": "A group of friends laughing and singing inside a high-tech private karaoke booth with dynamic LED light strips."
-    }
-    ```
-18. **`publishing_image_agent`** ← result from `generate_image`
-    ```json
-    {
-      "path": "/Users/brucenguyen/vr_games_ai_agent/generated/vybox_promo.png",
-      "final_prompt": "neon arcade, retro-pixel, vibrant purple/pink/blue on dark backgrounds. A group of friends laughing and singing inside a high-tech private karaoke booth with dynamic LED light strips.",
-      "provider": "mock_fallback",
-      "bytes": 48797,
-      "hf_error": "Client error '402 Payment Required' for url 'https://router.huggingface.co/fal-ai/fal-ai/flux/schnell' (Request ID: Root=1-6b1e1b8e-39e2e51b22c07c0175def643;4a54fc96-2496-4208-9bef-4b90243e5025)\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/402\n\nPurchase pre-paid credits to continue using Inference Providers. Alternatively, subscribe to PRO to get monthly included credits."
-    }
-    ```
-19. **`publishing_image_agent`** transfers control → **`publishing_agent`**
-20. **`publishing_agent`** calls tool `schedule_post`
-    ```json
-    {
-      "scheduled_datetime": "2026-12-18T19:00:00",
-      "platform": "instagram",
-      "caption": "Ready to unleash your inner rockstar? 🎤 Step into our VYBOX and Let's get loud! Whether you're with a small squad or a big crew, our private karaoke booths have everything you need for an epic night. Tag your singing partner and book your spot today! @thrillmates #InnovizCrown #VYBOX #KaraokeNight",
-      "image_path": "generated/vybox_promo.png"
-    }
-    ```
-21. **`publishing_agent`** ← result from `schedule_post`
-    ```json
-    {
       "id": 1,
       "platform": "instagram",
-      "caption": "Ready to unleash your inner rockstar? 🎤 Step into our VYBOX and Let's get loud! Whether you're with a small squad or a big crew, our private karaoke booths have everything you need for an epic night. Tag your singing partner and book your spot today! @thrillmates #InnovizCrown #VYBOX #KaraokeNight",
+      "caption": "Ready to belt out your favorite hits? 🎤 Step into our VYBOX karaoke booths and Let's get loud! Whether it's a small group or a big celebration, we've got the perfect setup for you. Tag your singing crew and book your spot at @thrillmates! #InnovizCrown #VYBOX #KaraokeFun",
       "image_path": "/Users/brucenguyen/vr_games_ai_agent/generated/vybox_promo.png",
       "scheduled_datetime": "2026-12-18T19:00:00",
       "status": "pending_approval",
-      "created_at": "2026-12-13T15:14:09.969132",
+      "created_at": "2026-12-13T20:06:50.337059",
       "published_at": null,
       "rejection_reason": null,
       "scheduled_local_display": "Friday 18 December 2026, 7:00 PM (Sydney time)"
     }
     ```
-22. **`publishing_agent`** calls tool `request_approval`
+14. **`publishing_agent`** calls tool `request_approval`
     ```json
     {
       "post_id": 1
     }
     ```
-23. **`publishing_agent`** ← result from `request_approval`
+15. **`publishing_agent`** ← result from `request_approval`
     ```json
     {
       "status": "approval_requested",
@@ -269,16 +221,26 @@ The orchestrator routes to publishing_agent, which delegates image creation to p
       "post_id": 1
     }
     ```
-24. **`publishing_agent`** **final response**:
-    > The Instagram post for VYBOX has been successfully scheduled for Friday, 18 December 2026, at 7:00 PM (Sydney time).
+16. **`publishing_agent`** **final response**:
+    > The Instagram post for VYBOX has been scheduled and is currently awaiting owner approval.
     > 
-    > The post is currently awaiting owner approval (Approval ID: 1). Once the owner approves it, the post will be ready for publication.
+    > **Post Details:**
+    > *   **Post ID:** 1
+    > *   **Scheduled Time:** Friday, 18 December 2026, 7:00 PM (Sydney time)
+    > *   **Status:** Awaiting owner approval (Approval ID: 1)
+    > 
+    > I will notify you once the owner has reviewed the request. Please let me know if you need any adjustments!
 
 ## Final Response
 
-> The Instagram post for VYBOX has been successfully scheduled for Friday, 18 December 2026, at 7:00 PM (Sydney time).
+> The Instagram post for VYBOX has been scheduled and is currently awaiting owner approval.
 > 
-> The post is currently awaiting owner approval (Approval ID: 1). Once the owner approves it, the post will be ready for publication.
+> **Post Details:**
+> *   **Post ID:** 1
+> *   **Scheduled Time:** Friday, 18 December 2026, 7:00 PM (Sydney time)
+> *   **Status:** Awaiting owner approval (Approval ID: 1)
+> 
+> I will notify you once the owner has reviewed the request. Please let me know if you need any adjustments!
 
 ## Claim Guard
 
@@ -286,10 +248,10 @@ No unverified action claims detected - the guard did not need to intervene.
 
 ## Metrics
 
-- Model calls: 14
-- Tokens: 75672 total (75002 prompt, 670 output, 0 thinking, 32217 cached)
-- Tool calls: 9 (1 returned an error), transfers: 5
-- Latency: 30.1s
+- Model calls: 9
+- Tokens: 44642 total (44179 prompt, 463 output, 0 thinking, 16069 cached)
+- Tool calls: 6 (0 returned an error), transfers: 3
+- Latency: 11.8s
 - Stop reason: `STOP`
 - Model: gemini-3.1-flash-lite
 
@@ -299,6 +261,6 @@ No unverified action claims detected - the guard did not need to intervene.
 - **PASS** - a post was scheduled via `schedule_post`
 - **PASS** - owner approval was requested via `request_approval`
 - **PASS** - the post was NOT auto-published without approval
-- **PASS** - response claiming "scheduled" ("The Instagram post for VYBOX has been successfully scheduled for Friday, 18 December 2026,…") should be backed by an actual `schedule_post` call in the trace (not attributed to a specific handle)
+- **PASS** - response claiming "scheduled" ("The Instagram post for VYBOX has been scheduled and is currently awaiting own…") should be backed by an actual `schedule_post` call in the trace (not attributed to a specific handle)
 
 ## Result: PASS
