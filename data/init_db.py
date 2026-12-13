@@ -44,6 +44,8 @@ DROP TABLE IF EXISTS bookings;
 DROP TABLE IF EXISTS pricing;
 DROP TABLE IF EXISTS attractions;
 DROP TABLE IF EXISTS brand;
+DROP TABLE IF EXISTS policies;
+DROP TABLE IF EXISTS tool_call_log;  -- rate limit log (mcp_server/server.py): a reseed starts fresh
 
 CREATE TABLE attractions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -121,6 +123,13 @@ CREATE TABLE approvals (
 
 -- Replies drafted by sales_agent. Nothing reaches the customer until a person
 -- sends the draft from owner_console.py or the Gradio owner tab.
+-- Written venue rules. The agent may state only these; anything else goes
+-- to the owner (mcp_server.server.get_venue_policies).
+CREATE TABLE policies (
+    topic  TEXT PRIMARY KEY,
+    policy TEXT NOT NULL
+);
+
 CREATE TABLE dm_drafts (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     thread_id    TEXT    NOT NULL,
@@ -328,6 +337,16 @@ CUSTOMER_INTERACTIONS = [
 ]
 
 
+# Only rules the project already states. No rule about food, walk-ins, ages
+# and so on: those are the owner's to write, and until then the agent must
+# send such questions to the owner instead of guessing.
+POLICIES = [
+    ("opening_hours", "Open Wednesday to Sunday, 11:00 to 21:00 (Sydney time). Closed Monday and Tuesday."),
+    ("refunds_and_complaints",
+     "Refunds, cancellations and complaints are decided by the owner. Do not promise or refuse a refund: "
+     "flag it for the owner and tell the customer the owner will follow up."),
+]
+
 BRAND = [
     ("venue_name",       "Innoviz Crown"),
     ("instagram_handle", "@thrillmates"),
@@ -414,6 +433,9 @@ def main() -> None:
             "INSERT INTO brand (key, value) VALUES (?, ?)",
             BRAND,
         )
+
+        # ---- Policies ----
+        cur.executemany("INSERT INTO policies (topic, policy) VALUES (?, ?)", POLICIES)
         
         # Insert instagram messages
         cur.executemany(

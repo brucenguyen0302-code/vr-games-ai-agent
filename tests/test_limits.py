@@ -117,3 +117,22 @@ def test_a_broken_call_log_refuses_the_call(venue_db, monkeypatch, tmp_path) -> 
 
     assert refused["rate_limited"] is True
     assert "refused" in refused["error"]
+
+
+def test_reseeding_the_database_clears_the_call_log(venue_db, publish_limit_two) -> None:
+    """The demo reseeds the database before every scenario. The call log
+    survived the reseed, so draft calls from earlier scenarios added up and
+    one eval run was refused by the rate limit, not by anything it did."""
+    import importlib.util
+
+    server._check_rate_limit("publish_instagram_post")
+    server._check_rate_limit("publish_instagram_post")
+    assert server._check_rate_limit("publish_instagram_post")["rate_limited"] is True
+
+    spec = importlib.util.spec_from_file_location("init_db_reseed", PROJECT_ROOT / "data" / "init_db.py")
+    init_db = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(init_db)
+    init_db.DB_PATH = str(venue_db)
+    init_db.main()
+
+    assert server._check_rate_limit("publish_instagram_post") is None
