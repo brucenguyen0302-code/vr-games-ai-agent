@@ -5,3 +5,4 @@ mcp[cli]
 huggingface_hub
 pillow
 gradio
+tzdata
