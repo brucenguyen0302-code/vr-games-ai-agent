@@ -57,7 +57,14 @@ _CLAIM_PATTERNS: list[tuple[re.Pattern, str, str, bool]] = [
     # Agents can only draft DM replies; sending is owner_send_dm_draft, which
     # no agent can call. So "I've replied/sent" is never backed by a tool call.
     (re.compile(rf"\bi(?:{_APOS_VE}| have) (?:already )?replied\b", re.IGNORECASE), "owner_send_dm_draft", "I have replied", True),
-    (re.compile(rf"\bi(?:{_APOS_VE}| have) (?:already )?sent\b", re.IGNORECASE), "owner_send_dm_draft", "I have sent", True),
+    # "sent" counts only when what was sent is a reply or message (the
+    # lookahead keeps the object out of the match, so the rewrite keeps it):
+    # "I've sent your reply" is a DM claim, "I've sent you the price list" is not.
+    (re.compile(
+        rf"\bi(?:{_APOS_VE}| have) (?:already )?sent"
+        r"(?=\s+(?:(?:you|them|him|her)\s+)?(?:(?:a|an|the|your|my|our)\s+)?(?:reply|replies|response|message|messages|dm|dms)\b)",
+        re.IGNORECASE,
+    ), "owner_send_dm_draft", "I have sent", True),
     (re.compile(r"(?<!auto-)(?<!auto )flagged for (?:the )?owner", re.IGNORECASE), "flag_for_owner_review", "flagged for owner", False),
     (re.compile(r"\bescalated\b", re.IGNORECASE), "flag_for_owner_review", "escalated", False),
     (re.compile(r"\blogged\b(?!\s+in\b)", re.IGNORECASE), "log_customer_interaction", "logged", False),
