@@ -193,7 +193,10 @@ The full write-up is in [`docs/SECURITY.md`](docs/SECURITY.md). In short:
    values, and exits with an error if it finds one.
 6. **Rate limits.** A rolling one-hour counter limits `generate_image`
    (20 per hour), `draft_instagram_dm_reply` (60 per hour) and each publish tool
-   (10 per hour). Each limit can be changed with an env var.
+   (10 per hour). Each limit can be changed with an env var. The calls are
+   logged in SQLite, because every agent runs its own MCP server process and
+   an in-memory count gave each one its own budget. Pending DM drafts are
+   capped too: 3 per thread, 50 in total.
 
 The [`security_prompt_injection.md`](docs/transcripts/security_prompt_injection.md)
 transcript shows points 1 to 3 in a real run. A planted DM from

@@ -51,7 +51,6 @@ def venue_db(tmp_path, monkeypatch):
     for module in (server, owner_console, app):
         monkeypatch.setattr(module, "DB_PATH", db_path)
     monkeypatch.setattr(server, "PROJECT_ROOT", tmp_path)
-    server._call_timestamps.clear()
 
     (tmp_path / "generated").mkdir()
     shutil.copy(EXAMPLE_IMAGE, tmp_path / "generated" / "test.png")

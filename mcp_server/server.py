@@ -27,8 +27,8 @@ import os
 import re
 import sqlite3
 import textwrap
+import logging
 import time
-from collections import defaultdict
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -58,6 +58,10 @@ DB_PATH = Path(os.environ.get("VENUE_DB_PATH") or PROJECT_ROOT / "data" / "venue
 
 # Image provider: swap to "mock" to always use the Pillow fallback.
 IMAGE_PROVIDER = "huggingface"
+
+
+# Logs go to stderr; stdout carries the MCP protocol.
+logger = logging.getLogger(__name__)
 
 
 def _get_connection() -> sqlite3.Connection:
@@ -273,36 +277,73 @@ _RATE_LIMITS: dict[str, int] = {
 }
 
 _RATE_WINDOW_SECONDS = 3600.0
-_call_timestamps: dict[str, list[float]] = defaultdict(list)
+
+# The call log lives in SQLite, not in this process: every agent starts its
+# own MCP server process, and a restart would clear an in-memory count.
+_TOOL_CALL_LOG_DDL = """
+CREATE TABLE IF NOT EXISTS tool_call_log (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    tool_name TEXT    NOT NULL,
+    called_at REAL    NOT NULL  -- Unix time, comparable across processes
+)
+"""
+
+# Caps on DM drafts waiting for the owner, so a looping agent cannot flood
+# the owner's queue.
+_DM_DRAFTS_PER_THREAD = int(os.environ.get("DM_DRAFTS_PENDING_PER_THREAD", "3"))
+_DM_DRAFTS_MAX_PENDING = int(os.environ.get("DM_DRAFTS_PENDING_MAX", "50"))
+
+
+def _rate_limited(tool_name: str, limit: int) -> dict:
+    return {
+        "error": (
+            f"Rate limit exceeded for '{tool_name}': max {limit} calls per "
+            f"rolling hour. Wait before retrying - repeated immediate "
+            f"retries will keep failing."
+        ),
+        "rate_limited": True,
+        "limit_per_hour": limit,
+    }
 
 
 def _check_rate_limit(tool_name: str) -> dict | None:
     """
-    Return an error dict if `tool_name` has exceeded its per-hour call
-    budget; otherwise record this call and return None.
+    Return an error dict if `tool_name` has used its per-hour call budget;
+    otherwise record this call and return None.
+
+    The count and the insert run in one IMMEDIATE transaction, so two
+    server processes cannot both take the last slot. If the log cannot be
+    read the call is refused: a limit that fails open is no limit.
     """
     limit = _RATE_LIMITS.get(tool_name)
     if limit is None:
         return None
 
-    now = time.monotonic()
-    window_start = now - _RATE_WINDOW_SECONDS
-    calls = _call_timestamps[tool_name]
-    calls[:] = [t for t in calls if t > window_start]
-
-    if len(calls) >= limit:
+    now = time.time()
+    try:
+        conn = _get_connection()
+        try:
+            conn.execute(_TOOL_CALL_LOG_DDL)
+            conn.commit()
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DELETE FROM tool_call_log WHERE called_at <= ?", (now - _RATE_WINDOW_SECONDS,))
+            used = conn.execute(
+                "SELECT COUNT(*) FROM tool_call_log WHERE tool_name = ?", (tool_name,)
+            ).fetchone()[0]
+            if used >= limit:
+                conn.commit()  # keep the pruning
+                return _rate_limited(tool_name, limit)
+            conn.execute("INSERT INTO tool_call_log (tool_name, called_at) VALUES (?, ?)", (tool_name, now))
+            conn.commit()
+            return None
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        logger.error("Rate limit check failed for %s: %s", tool_name, e)
         return {
-            "error": (
-                f"Rate limit exceeded for '{tool_name}': max {limit} calls per "
-                f"rolling hour. Wait before retrying - repeated immediate "
-                f"retries will keep failing."
-            ),
+            "error": f"Rate limit check failed ({e}); the call was refused to stay within limits.",
             "rate_limited": True,
-            "limit_per_hour": limit,
         }
-
-    calls.append(now)
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -2068,6 +2109,25 @@ def _ensure_dm_drafts_table(conn: sqlite3.Connection) -> None:
     conn.execute(_DM_DRAFTS_DDL)
 
 
+def _dm_draft_cap_error(cur: sqlite3.Cursor, thread_id: str) -> str | None:
+    """Refuse a new draft when the owner already has too many to review."""
+    in_thread = cur.execute(
+        "SELECT COUNT(*) FROM dm_drafts WHERE thread_id = ? AND status = 'pending_approval'", (thread_id,)
+    ).fetchone()[0]
+    if in_thread >= _DM_DRAFTS_PER_THREAD:
+        return (
+            f"Thread {thread_id} already has {in_thread} drafts pending for the owner. "
+            "Do not draft another: tell the user the owner needs to send or discard them first."
+        )
+    total = cur.execute("SELECT COUNT(*) FROM dm_drafts WHERE status = 'pending_approval'").fetchone()[0]
+    if total >= _DM_DRAFTS_MAX_PENDING:
+        return (
+            f"{total} DM drafts are already pending for the owner. "
+            "Do not draft more until the owner sends or discards some."
+        )
+    return None
+
+
 @mcp.tool()
 def draft_instagram_dm_reply(thread_id: str, message_text: str) -> dict:
     """
@@ -2079,7 +2139,8 @@ def draft_instagram_dm_reply(thread_id: str, message_text: str) -> dict:
     reply was drafted for the owner to review.
 
     Validates that the thread exists and runs the text through content
-    moderation before saving.
+    moderation before saving. Refused when the thread already has 3 drafts
+    pending (or 50 are pending in total): the owner must clear some first.
 
     Parameters
     ----------
@@ -2118,6 +2179,10 @@ def draft_instagram_dm_reply(thread_id: str, message_text: str) -> dict:
             )
             if not cur.fetchone():
                 return {"error": f"Thread ID {thread_id} not found or no inbound messages."}
+
+            cap_err = _dm_draft_cap_error(cur, thread_id)
+            if cap_err:
+                return {"error": cap_err}
 
             cur.execute(
                 "INSERT INTO dm_drafts (thread_id, message_text, status, created_at) "
