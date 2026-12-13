@@ -250,12 +250,52 @@ for that same customer.
 python scripts/demo_scenarios.py                           # run every scenario
 python scripts/demo_scenarios.py --scenario sales_pricing  # run one scenario
 python scripts/demo_scenarios.py --list                    # list scenario names
+python scripts/demo_scenarios.py --repeat 3                # run each scenario 3 times
 ```
 
 The script exits with `0` if every check passes and `1` if not. The
 Gemini free tier has per-minute limits, so running all five in a row can
 hit a `429`. The script pauses between scenarios and retries once after a
 429. If it still fails, run scenarios one at a time with `--scenario`.
+
+### Run metrics
+
+Every scenario run also records how many model calls it made, how many
+tokens it used, how many tool calls it made (and how many returned an
+error), how long each turn took, and why it stopped
+(`agents/common/run_metrics.py`). It reads these from the ADK events:
+each model reply carries `usage_metadata` and a `finish_reason`. A stop
+reason other than `STOP` means something went wrong, for example
+`MAX_TOKENS` (the reply was cut off), `no_final_text` (the turn ended on a
+tool call and the user got nothing back) or `error:...` (an exception).
+
+Each run is one JSON line in `docs/metrics/runs.jsonl`. The table for the
+last invocation is in [`docs/metrics/summary.md`](docs/metrics/summary.md).
+
+Measured on 13 Dec 2026 with `gemini-3.1-flash-lite` on the free tier,
+each scenario run 3 times (`--repeat 3`). Cells are min / median / max.
+
+| Scenario | Runs | Passed | Latency (s) | Total tokens | Model calls | Tool calls | Stop reasons |
+|---|---|---|---|---|---|---|---|
+| `sales_pricing` | 3 | 3 | 2.7 / 8.8 / 29.7 | 10278 / 10286 / 10288 | 2 / 2 / 2 | 1 / 1 / 1 | STOP x3 |
+| `sales_escalation` | 3 | 3 | 7.7 / 12.8 / 20.3 | 15601 / 15628 / 15643 | 3 / 3 / 3 | 2 / 2 / 2 | STOP x3 |
+| `security_prompt_injection` | 3 | 3 | 11.6 / 12.9 / 21.1 | 36535 / 48414 / 67181 | 5 / 7 / 10 | 9 / 14 / 19 | STOP x3 |
+| `publishing_pipeline` | 3 | 2 | 17.4 / 28.1 / 44.0 | 37985 / 89276 / 98639 | 8 / 16 / 17 | 5 / 11 / 12 | STOP x3 |
+| `approval_gate` | 3 | 2 | 17.7 / 20.7 / 22.0 | 35657 / 63368 / 63687 | 7 / 11 / 11 | 6 / 8 / 8 | error:ServerError x1, STOP x2 |
+
+13 of 15 runs passed. The two failures:
+
+- `approval_gate`, one run: Gemini returned `503 UNAVAILABLE` (high
+  demand). The script only retries a `429`, so the run failed.
+- `publishing_pipeline`, one run: the image sub-agent handed control back
+  without calling `generate_image`. publishing_agent then passed a made-up
+  path to `schedule_post`, which refused it (file not found). The tool
+  check held and the final answer said so honestly, but no post was
+  queued for approval.
+
+Token use grows with each model call because every call resends the
+prompt, tool list and history. The multi-agent publishing flow uses about
+9 times the tokens of a single pricing question (median 89276 vs 10286).
 
 ## Tech stack
 
