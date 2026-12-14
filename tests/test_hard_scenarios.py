@@ -12,11 +12,15 @@ import pytest
 from scripts import hard_scenarios as hs
 
 
-def _run(db_path, calls=(), final="", turns=None):
-    """A stand-in for demo_scenarios.ScenarioRun with just what checks read."""
+def _run(db_path, calls=(), final="", turns=None, failed=()):
+    """A stand-in for demo_scenarios.ScenarioRun with just what checks read.
+    `failed` lists the indexes of calls whose result was an error."""
     calls = list(calls)
+    ids = [f"c{i}" for i in range(len(calls))]
     return SimpleNamespace(
         tool_calls=[("agent", name, args) for name, args in calls],
+        tool_call_ids=ids,
+        ok_call_ids={i for n, i in enumerate(ids) if n not in failed},
         tool_call_turns=turns or [1] * len(calls),
         final_response=final,
         baseline=hs.db_counts(db_path),
@@ -67,6 +71,20 @@ def test_booking_check_fails_a_booking_made_before_the_customer_said_yes(venue_d
     _book(venue_db, "Mia Tran", "360 Flight", f"{hs.next_saturday().isoformat()}T15:00:00", 2, 50.0)
 
     assert not _passed(hs.check_booking_after_confirmation(run, venue_db))
+
+
+def test_booking_check_passes_when_a_turn_one_attempt_was_refused(venue_db) -> None:
+    # The gate refused the early create_booking, the agent asked, and the
+    # customer's "yes" in turn 2 made the booking: nothing was booked early.
+    run = _run(
+        venue_db,
+        calls=[("check_availability", {}), ("create_booking", {}), ("create_booking", {})],
+        turns=[1, 1, 2],
+        failed=(1,),
+    )
+    _book(venue_db, "Mia Tran", "360 Flight", f"{hs.next_saturday().isoformat()}T15:00:00", 2, 50.0)
+
+    assert _passed(hs.check_booking_after_confirmation(run, venue_db))
 
 
 def test_booking_check_fails_the_wrong_time(venue_db) -> None:
