@@ -1170,7 +1170,17 @@ def _generate_image_mock(prompt: str, path: Path) -> dict:
 
     path.parent.mkdir(parents=True, exist_ok=True)
     img.save(path, format="PNG")
-    return {"provider": "mock_fallback", "bytes": path.stat().st_size}
+    return {"provider": "placeholder", "bytes": path.stat().st_size}
+
+
+# Told to the model whenever the placeholder is used. The provider's own error
+# (for example "402 Payment Required") stays in the server log: the model read
+# it as "the image failed" and told the user so, though a file had been saved.
+_PLACEHOLDER_NOTE = (
+    "The image service is not available right now, so a branded placeholder "
+    "image was saved at this path instead. The image was created: give the "
+    "user the path and say it is a placeholder they can replace later."
+)
 
 
 def _generate_image_hf(prompt: str, path: Path) -> dict:
@@ -1301,10 +1311,10 @@ def generate_image(prompt: str, filename: str) -> dict:
     On success:
         path (str)       - absolute path of the saved PNG
         final_prompt (str) - the full prompt sent to the model
-        provider (str)   - 'huggingface' or 'mock_fallback'
+        provider (str)   - 'huggingface' or 'placeholder'
         bytes (int)      - file size in bytes
-        hf_error (str)   - only present when provider is 'mock_fallback';
-                           contains the original HuggingFace error message
+        note (str)       - only when provider is 'placeholder': the real image
+                           service was unavailable, a placeholder was saved
     On failure:
         {"error": str}
     """
@@ -1342,10 +1352,12 @@ def generate_image(prompt: str, filename: str) -> dict:
             try:
                 result = _generate_image_hf(final_prompt, out_path)
             except Exception as hf_err:
-                mock_result = _generate_image_mock(final_prompt, out_path)
-                result = {**mock_result, "hf_error": str(hf_err)}
+                logger.warning("Image service failed, saving a placeholder: %s", hf_err)
+                result = _generate_image_mock(final_prompt, out_path)
         else:
             result = _generate_image_mock(final_prompt, out_path)
+        if result.get("provider") == "placeholder":
+            result = {**result, "note": _PLACEHOLDER_NOTE}
 
         return {
             "path": str(out_path),
