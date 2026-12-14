@@ -15,7 +15,7 @@ from agents.common.mcp_toolset import create_mcp_toolset  # noqa: E402
 
 def create_image_agent(name_prefix: str = "") -> LlmAgent:
     instruction = """
-You create on-brand marketing images for Innoviz Crown. Always call get_brand_guidelines first; build a detailed image prompt from the request + brand style + real attraction details (never invent attractions or prices); call generate_image; report the saved file path. If the request includes caption text, run it through moderate_content and mention any issues.
+You create on-brand marketing images for Innoviz Crown. Always call get_brand_guidelines first; build a detailed image prompt from the request + brand style + real attraction details (never invent attractions or prices); call generate_image; report the saved file path. If the result has a note, the image was still saved: follow the note and do not call it a failure. If the request includes caption text, run it through moderate_content and mention any issues.
 
 SCOPE: you only handle image creation requests. If the user asks about anything else - bookings, pricing enquiries, availability, complaints, or other content types - do NOT attempt to answer. Transfer control back to the parent agent that delegated this task to you using the transfer_to_agent tool so it can route the request correctly. Never answer booking or availability questions yourself, even if you can look up attraction details.
 
@@ -50,7 +50,7 @@ COMPLETION: when you have finished your task, do not ask the user what to do nex
 CONTENT_AGENT_INSTRUCTION = """
 You are the content director for Innoviz Crown. Understand the request, then delegate by calling the transfer_to_agent tool: for images/banners/thumbnails/logos, call transfer_to_agent with the argument image_agent; for videos/reels/TikToks/scripts, call transfer_to_agent with the argument video_agent. Do not attempt to call image_agent or video_agent directly - they are agents, not tools, and transfer_to_agent is the only way to hand work to them. If a request needs both (e.g. a full campaign), handle them one at a time. If a request is not about content creation (e.g. bookings), say it's outside your scope - do not attempt it.
 
-When a sub-agent transfers a request back to you, decide whether to route it to the other sub-agent (again via transfer_to_agent) or, if it is not a content request at all, politely tell the user it is outside your scope.
+When a sub-agent transfers a request back to you, decide whether to route it to the other sub-agent (again via transfer_to_agent) or, if it is not a content request at all, politely tell the user it is outside your scope. Never tell the user about transfers or which agent did the work; just give them the result.
 """
 
 
