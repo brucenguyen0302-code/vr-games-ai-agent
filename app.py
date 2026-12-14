@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import math
+import re
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -159,13 +161,46 @@ def _get_runner() -> Any:
     return _runner
 
 
-def _friendly_api_error(exc: Exception) -> str:
+def _quota_details(exc: Exception) -> tuple[str, int | None]:
+    """Which quota a 429 hit and how many seconds to wait ('' / None if not given)."""
+    body = getattr(exc, "details", None)
+    items = body.get("error", {}).get("details", []) if isinstance(body, dict) else []
+    quota_id, retry_s = "", None
+    for item in items or []:
+        kind = str(item.get("@type", ""))
+        if kind.endswith("QuotaFailure"):
+            ids = [v.get("quotaId", "") for v in item.get("violations", [])]
+            quota_id = next((q for q in ids if q), quota_id)
+        elif kind.endswith("RetryInfo"):
+            match = re.fullmatch(r"(\d+(?:\.\d+)?)s", str(item.get("retryDelay", "")))
+            if match:
+                retry_s = math.ceil(float(match.group(1)))
+    return quota_id, retry_s
+
+
+def _rate_limit_message(exc: Exception, now: datetime) -> str:
+    """A daily quota resets in hours, not a minute: say which one was hit."""
+    quota_id, retry_s = _quota_details(exc)
+    if "PerDay" in quota_id:
+        when = "at midnight Pacific time"
+        if retry_s is not None:
+            reset = now + timedelta(seconds=retry_s)
+            if reset.second or reset.microsecond:
+                reset = reset.replace(second=0, microsecond=0) + timedelta(minutes=1)
+            when = f"around {reset:%H:%M} Sydney time"
+        return (
+            "⚠️ The AI model's free daily quota is used up, so replies will fail until it "
+            f"resets {when}. Trying again before then will not help."
+        )
+    wait = f"about {retry_s} seconds" if retry_s is not None else "a minute"
+    return f"⚠️ The AI model is rate-limited right now (free-tier quota hit). Please wait {wait} and try again."
+
+
+def _friendly_api_error(exc: Exception, now: datetime | None = None) -> str:
     code = getattr(exc, "code", None)
     if code == 429:
-        return (
-            "⚠️ The AI model is rate-limited right now (free-tier quota hit). "
-            "Please wait a minute and try again."
-        )
+        logger.warning("Model API quota hit: %s", _quota_details(exc))
+        return _rate_limit_message(exc, now or datetime.now(_VENUE_TZ))
     if code in (401, 403):
         return "⚠️ The model API rejected the request - check that `GOOGLE_API_KEY` is valid."
     message = getattr(exc, "message", None) or str(exc)
