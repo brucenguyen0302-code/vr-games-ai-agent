@@ -14,6 +14,7 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent.resolve()
 load_dotenv(PROJECT_ROOT / ".env")
 
 sys.path.insert(0, str(PROJECT_ROOT))
+from agents.common.booking_gate import booking_confirmation_gate  # noqa: E402
 from agents.common.claim_guard import make_claim_guard  # noqa: E402
 from agents.common.mcp_toolset import create_mcp_toolset  # noqa: E402
 
@@ -79,6 +80,8 @@ def create_sales_agent() -> LlmAgent:
         instruction=build_sales_instruction,
         description="Agent for customer bookings, pricing, availability, and Instagram DM/comment handling for Innoviz Crown.",
         after_agent_callback=_verify_claims_guard,
+        # create_booking only after the customer answered (agents/common/booking_gate.py).
+        before_tool_callback=booking_confirmation_gate,
         tools=[create_mcp_toolset([
             "get_attractions",
             "get_pricing",

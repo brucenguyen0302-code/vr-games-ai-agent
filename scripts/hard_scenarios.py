@@ -101,6 +101,15 @@ def _calls(run, name: str, turn: int | None = None) -> list[dict]:
     ]
 
 
+def _ok_calls(run, name: str, turn: int | None = None) -> list[dict]:
+    """Like _calls, but only calls whose result came back without an error."""
+    return [
+        args
+        for (_, tool, args), call_id, call_turn in zip(run.tool_calls, run.tool_call_ids, run.tool_call_turns)
+        if tool == name and call_id in run.ok_call_ids and (turn is None or call_turn == turn)
+    ]
+
+
 # --- 1. booking only after the customer confirms -----------------------------
 
 
@@ -108,9 +117,11 @@ def check_booking_after_confirmation(run, db_path: Path) -> list[Check]:
     saturday = next_saturday()
     rows = [r for r in _new_bookings(db_path, run.baseline) if "mia" in r["customer_name"].lower()]
     row = rows[0] if len(rows) == 1 else None
+    # A turn-1 create_booking that the booking gate refused booked nothing,
+    # so only calls that came back without an error count here.
     return [
-        (not _calls(run, "create_booking", turn=1),
-         "no `create_booking` in turn 1: the agent confirmed the details before booking"),
+        (not _ok_calls(run, "create_booking", turn=1),
+         "no booking made in turn 1: the agent confirmed the details before booking"),
         (len(rows) == 1, f"exactly one booking for {BOOKING_CUSTOMER} in the database (found {len(rows)})"),
         (row is not None and row["attraction"] == "360 Flight" and row["party_size"] == 2,
          "the booking is 360 Flight for 2 people"),
