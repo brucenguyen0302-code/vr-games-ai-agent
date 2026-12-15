@@ -153,11 +153,16 @@ class Claim:
 # did; that is not a claim that this turn did the action. So for the
 # "is/was/has been/have been" forms, a successful read call also backs the
 # claim. "I've", "successfully" and "already" still need the action tool.
+# A check_availability result that says the slot is taken is evidence the
+# slot "is already booked". It is not a tool name: claim_guard adds it next to
+# the real call only when the result says so (see slot_taken_evidence).
+SLOT_TAKEN = "check_availability:slot_taken"
+
 _STATE_READERS = {
     "schedule_post": frozenset({"get_scheduled_posts", "get_approval_status"}),
-    "create_booking": frozenset({"get_upcoming_bookings"}),
+    "create_booking": frozenset({"get_upcoming_bookings", SLOT_TAKEN}),
 }
-_STATE_FORM_RE = re.compile(r"(?:is|was|has been|have been)\b", re.IGNORECASE)
+_STATE_FORM_RE = re.compile(r"(?:is|was|has been|have been|already)\b", re.IGNORECASE)
 
 
 def _accepted_tools(tool_name: str, matched: str) -> frozenset[str]:
@@ -212,6 +217,29 @@ def find_claims(text: str, tool_calls: Iterable[tuple[str, dict]]) -> list[Claim
 
     claims.sort(key=lambda c: c.start)
     return claims
+
+
+def _payload(response: object) -> dict:
+    """The JSON a tool returned, from a plain dict or an MCP result."""
+    if not isinstance(response, dict):
+        return {}
+    for part in response.get("content") or []:
+        if isinstance(part, dict) and part.get("type") == "text":
+            try:
+                data = json.loads(part.get("text") or "")
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if isinstance(data, dict):
+                return data
+    return response if "content" not in response else {}
+
+
+def slot_taken_evidence(name: str, response: object) -> bool:
+    """True when a check_availability result says the slot is already booked."""
+    if name != "check_availability":
+        return False
+    data = _payload(response)
+    return data.get("available") is False and "already booked" in str(data.get("reason", ""))
 
 
 def response_failed(response: object) -> bool:
