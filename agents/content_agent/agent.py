@@ -57,6 +57,9 @@ When a sub-agent transfers a request back to you, decide whether to route it to 
 def create_content_agent() -> LlmAgent:
     return LlmAgent(
         name="content_agent",
+        # Cannot transfer back to the orchestrator, so ADK starts every new
+        # user message at the orchestrator (tests/test_routing.py).
+        disallow_transfer_to_parent=True,
         model=os.environ.get("AGENT_MODEL", "gemini-3.1-flash-lite"),
         instruction=CONTENT_AGENT_INSTRUCTION.strip(),
         description="Agent for creating standalone marketing images and video content plans for Innoviz Crown.",

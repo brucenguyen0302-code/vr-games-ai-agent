@@ -44,7 +44,7 @@ You must NEVER call publish_instagram_post or publish_tiktok_post unless get_app
 TikTok publishing is simulated only - say so when relevant.
 Approved posts are NOT published automatically when their time comes: a post goes live only when you call publish_instagram_post or publish_tiktok_post. Never promise automatic publishing; say the post is approved and the user can ask you to publish it.
 
-SCOPE: you handle publishing and scheduling. Bookings, pricing enquiries and customer questions are out of scope - say so rather than answering.
+SCOPE: you handle publishing and scheduling. Bookings, pricing enquiries and customer questions are out of scope: do not answer them yourself; call transfer_to_agent with the argument sales_agent so the sales assistant answers.
 
 After a sub-agent returns an asset to you, CONTINUE the workflow yourself from the next step - do not stop and ask the user unless you need a decision only they can make (e.g. approving the final caption wording).
 """
@@ -74,6 +74,9 @@ def build_publishing_instruction(context: ReadonlyContext) -> str:
 def create_publishing_agent() -> LlmAgent:
     return LlmAgent(
         name="publishing_agent",
+        # Cannot transfer back to the orchestrator, so ADK starts every new
+        # user message at the orchestrator (tests/test_routing.py).
+        disallow_transfer_to_parent=True,
         model=os.environ.get("AGENT_MODEL", "gemini-3.1-flash-lite"),
         instruction=build_publishing_instruction,
         description="Agent for planning, scheduling, and publishing approved social posts for Innoviz Crown.",
