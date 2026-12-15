@@ -411,6 +411,12 @@ def get_attractions() -> list[dict]:
 
 # Opening hours live in mcp_server/venue_hours.py (one source).
 
+# Only the owner confirms a booking (mcp_server/owner_bookings.py).
+_BOOKING_PENDING_NOTE = (
+    "The slot is held as a pending booking until the venue confirms it. Tell the customer "
+    "their booking is received and the venue will confirm it; do not say it is confirmed."
+)
+
 # Slot occupied by a ride booking (rides have no duration in the DB)
 _RIDE_SLOT_MINUTES = 15
 
@@ -924,6 +930,7 @@ def create_booking(
                 "party_size": party_size,
                 "status": "pending",
                 "total_price_aud": total_price,
+                "note": _BOOKING_PENDING_NOTE,
             }
 
         finally:
