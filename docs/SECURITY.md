@@ -233,3 +233,28 @@ an MCP tool, so no agent can call it; `owner_console.py` (`dms`, `send`,
 `discard`) and the Gradio owner tab are the only callers. A draft moves
 `pending_approval` to `sent` or `discarded` once, guarded in SQL. The claim
 guard treats "I've replied" and "I've sent" as never backed by an agent tool.
+
+## 8. Customers can't see each other's bookings
+
+**Threat:** anyone can chat with `sales_agent`. Before [#24](https://github.com/brucenguyen0302-code/vr-games-ai-agent/pull/24),
+asking for a taken slot returned the booking number and the name of the
+customer who held it. Before [#25](https://github.com/brucenguyen0302-code/vr-games-ai-agent/pull/25), `get_upcoming_bookings`
+returned every customer's name and contact.
+
+**Mitigation:**
+
+- `check_availability` says a slot is taken without saying who took it.
+  Its query no longer reads `customer_name`. It offers the 3 free slots
+  nearest the requested time instead.
+- `get_upcoming_bookings` leaves out `customer_name` and `contact`. Given a
+  `contact`, it returns only that customer's own bookings, matched with
+  `_norm_contact` (case and a leading "@" are ignored).
+- The sales prompt has a PRIVACY rule: never tell a customer who else has
+  booked, or anything about another customer's booking.
+
+**Limit:** the contact is not verified. Anyone who knows a customer's
+contact can see that customer's bookings, because the demo has no login
+for customers.
+
+`tests/test_availability_claims.py` and `tests/test_bookings_privacy.py`
+check both tools.
