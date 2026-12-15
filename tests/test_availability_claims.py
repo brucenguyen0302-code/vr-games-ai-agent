@@ -23,15 +23,23 @@ import pytest
 from agents.common import claim_guard
 from agents.common.claim_verifier import SLOT_TAKEN, find_claims, unverified
 from mcp_server import server
-from scripts.hard_scenarios import next_saturday
 
 BOOTH = "VYBOX Large Booth"
 
 
+def _next_thursday():
+    """Thursday at least two days away: open until 21:00, so 19:00 to 20:00 fits."""
+    from datetime import timedelta
+
+    today = server._venue_now().date()
+    days = (3 - today.weekday()) % 7
+    return today + timedelta(days=days if days >= 2 else days + 7)
+
+
 @pytest.fixture
 def taken_slot(venue_db) -> str:
-    """Bruce's 60-minute booking at 19:00 next Saturday; returns that time."""
-    start = f"{next_saturday().isoformat()}T19:00:00"
+    """Bruce's 60-minute booking at 19:00 next Thursday; returns that time."""
+    start = f"{_next_thursday().isoformat()}T19:00:00"
     booking = server.create_booking("Bruce", "@bruce", BOOTH, start, 6, duration_minutes=60)
     assert "error" not in booking, booking
     return start

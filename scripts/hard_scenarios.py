@@ -42,7 +42,7 @@ _PRICE_RE = re.compile(r"\$(\d+(?:\.\d{1,2})?)")
 
 def next_saturday(today: date | None = None) -> date:
     """The Saturday at least two days away, so "Saturday" is never today
-    or tomorrow and the venue (open Wed to Sun) is open that day."""
+    or tomorrow."""
     today = today or _venue_now().date()
     days = (5 - today.weekday()) % 7
     if days < 2:
