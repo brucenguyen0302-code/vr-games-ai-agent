@@ -1817,7 +1817,10 @@ def get_scheduled_posts(status: str | None = None) -> dict:
                 cur.execute("SELECT * FROM scheduled_posts WHERE status = ? ORDER BY scheduled_datetime ASC", (status,))
             else:
                 cur.execute("SELECT * FROM scheduled_posts ORDER BY scheduled_datetime ASC")
-            return {"posts": [dict(r) for r in cur.fetchall()]}
+            posts = [dict(r) for r in cur.fetchall()]
+            if any(p["status"] == "approved" for p in posts):
+                return {"posts": posts, "publishing": _NOT_AUTO_PUBLISHED}
+            return {"posts": posts}
         finally:
             conn.close()
     except Exception as e:
@@ -2560,6 +2563,15 @@ def request_approval(post_id: int) -> dict:
         return {"error": str(e)}
 
 
+# Nothing in this system publishes a post when its time comes: an approved
+# post goes live only when publish_instagram_post / publish_tiktok_post runs.
+_NOT_AUTO_PUBLISHED = (
+    "An approved post is not published automatically at its scheduled time. It goes live "
+    "only when publish_instagram_post or publish_tiktok_post is called. Tell the user it is "
+    "approved and that they can ask you to publish it; never say it will be published automatically."
+)
+
+
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 def get_approval_status(approval_id: int) -> dict:
     """
@@ -2605,7 +2617,7 @@ def get_approval_status(approval_id: int) -> dict:
             cur.execute("SELECT * FROM scheduled_posts WHERE id = ?", (post_id,))
             post = cur.fetchone()
             
-            return {
+            result = {
                 "approval_id": approval["id"],
                 "approval_status": appr_status,
                 "decided_at": approval["decided_at"],
@@ -2613,6 +2625,9 @@ def get_approval_status(approval_id: int) -> dict:
                 "note": approval["note"],
                 "linked_post": dict(post) if post else None
             }
+            if post and post["status"] == "approved":
+                return {**result, "publishing": _NOT_AUTO_PUBLISHED}
+            return result
         finally:
             conn.close()
     except Exception as e:
