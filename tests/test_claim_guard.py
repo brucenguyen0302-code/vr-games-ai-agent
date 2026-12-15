@@ -92,7 +92,8 @@ def test_guard_corrects_a_claim_backed_only_by_a_failed_call() -> None:
 
     assert corrected is not None
     text = corrected.parts[0].text
-    assert "booked you in" not in text
+    assert "I have booked you in" not in text
+    assert "I have not booked you in" in text  # rewritten as a whole sentence
     assert "Guard note" in text
     assert ctx.state["claim_guard_findings"][0]["tool_name"] == "create_booking"
 
