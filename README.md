@@ -96,9 +96,49 @@ through `transfer_to_agent`. It can't call another agent like a function.
   It is the only agent that can call `publish_instagram_post` and
   `publish_tiktok_post`.
 
+## Harness
+
+The model decides what to say. The code around it decides what the model
+can see, which tools it can call, and what reaches the user. Most of the
+rules below started as a line in a prompt. A real run showed the prompt
+was not enough, so the rule moved into code, where it holds whatever the
+model does.
+
+| Layer | What it stops | Where | Tests |
+|---|---|---|---|
+| Tool filter | An agent calling a tool outside its job. `sales_agent` has no publish tool at all | `tool_filter` in `agents/common/mcp_toolset.py` | |
+| Owner approval | A post, DM reply or booking going out without a person. Publish tools refuse unless the post is `approved`. Sending a DM and confirming a booking are plain functions, not MCP tools | `mcp_server/server.py`, `mcp_server/owner_bookings.py`, `owner_console.py` | `test_approval_gate`, `test_dm_drafts`, `test_booking_confirmation` |
+| Booking gate (`before_tool_callback`) | Booking before the customer says yes. `create_booking` is refused unless the same slot was checked with `check_availability` in an earlier turn | `agents/common/booking_gate.py` | `test_booking_gate` |
+| Read first (`before_model_callback`) | Answering from a stale chat history. The first model call of each turn must call a read-only tool (or, for `orchestrator`, hand the turn on) | `agents/common/read_first.py` | `test_fresh_state` |
+| Routing (`disallow_transfer_to_parent`) | A specialist keeping a question that belongs to another agent. Every new message starts at `orchestrator` | `agents/*/agent.py` | `test_routing` |
+| Claim guard (`after_agent_callback`) | "I've booked you in" or "it is scheduled" with no successful tool call behind it. The claim is rewritten before the reply is shown | `agents/common/claim_guard.py`, `agents/common/claim_verifier.py` | `test_claim_guard`, `test_publish_claims`, `test_availability_claims` |
+| Untrusted content | Prompt injection in DMs and comments. The text is escaped, wrapped in `<untrusted_user_content>`, scanned, and flagged inside the tool | `mcp_server/server.py` | `test_untrusted_content` |
+| Limits | Runaway turns and spam. 30 model calls per chat turn (`AGENT_MAX_LLM_CALLS`), and hourly limits on images, DM drafts and publishing | `app.py`, `mcp_server/server.py` | `test_limits` |
+| Eval and CI | Regressions. 11 end-to-end scenarios with a real model, run metrics, and unit tests plus a secret scan on every push | `scripts/`, `tests/`, `.github/workflows/tests.yml` | |
+
+Three of these came straight from failures in real runs:
+
+- **Booking gate** ([#19](https://github.com/brucenguyen0302-code/vr-games-ai-agent/pull/19)). The prompt said "confirm before
+  booking". In an eval, `gemini-3.5-flash-lite` still called
+  `create_booking` in the same turn the customer asked, in 4 of 4 runs. The gate is in an ADK callback,
+  not the MCP server, because only the ADK session knows about turns.
+- **Read first** ([#26](https://github.com/brucenguyen0302-code/vr-games-ai-agent/pull/26)). The owner sent every DM draft from the
+  Owner tab. Asked the same question again, the agent still said the
+  drafts were waiting for review, from the chat history and with no tool
+  call. A prompt rule did not fix it in a live rerun. Forcing a read tool
+  did.
+- **Routing** ([#22](https://github.com/brucenguyen0302-code/vr-games-ai-agent/pull/22)). After a post was scheduled, "How much is the
+  360 Flight for 2 people?" went to `publishing_agent`, which refused it
+  as out of scope. ADK hands a new message to the last agent
+  that replied if that agent can still transfer back to its parent.
+  Turning that off sends every message through `orchestrator`.
+
+The details of each layer are in [Owner approval](#owner-approval),
+[Security](#security) and [Lessons learned](#lessons-learned).
+
 ## Try it without API keys
 
-Transcripts for all five demo scenarios are in
+Transcripts for all 11 demo scenarios are in
 [`docs/transcripts/`](docs/transcripts/). Each one is a real run and shows
 every tool call with its arguments, every agent transfer and every
 correction made by the claim guard. You can read how the system behaves
