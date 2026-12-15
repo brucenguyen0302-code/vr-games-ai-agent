@@ -522,6 +522,33 @@ def _slot_duration(attraction: dict, duration_minutes: int | None) -> int:
     return _RIDE_SLOT_MINUTES
 
 
+def _nearest_free_slots(attraction, existing, start_dt, slot_mins: int, limit: int = 3) -> list[str]:
+    """Up to `limit` free same-day start times, the ones nearest the requested
+    time, listed in time order ("HH:MM")."""
+    from datetime import datetime, timedelta
+
+    free: list[datetime] = []
+    candidate = datetime(start_dt.year, start_dt.month, start_dt.day, _OPEN_HOUR, 0)
+    while candidate.hour < _CLOSE_HOUR:
+        cand_end = candidate + timedelta(minutes=slot_mins)
+        if cand_end.hour > _CLOSE_HOUR or (cand_end.hour == _CLOSE_HOUR and cand_end.minute > 0):
+            break
+        taken = False
+        for chk in existing:
+            chk_start = _parse_iso(chk["start_datetime"])
+            if chk_start is None:
+                continue
+            chk_end = chk_start + timedelta(minutes=_slot_duration(attraction, chk["duration_minutes"]))
+            if chk_start < cand_end and chk_end > candidate:
+                taken = True
+                break
+        if not taken and candidate != start_dt:
+            free.append(candidate)
+        candidate += timedelta(minutes=slot_mins)
+    nearest = sorted(free, key=lambda c: (abs(c - start_dt), c))[:limit]
+    return [c.strftime("%H:%M") for c in sorted(nearest)]
+
+
 def _check_availability_inner(
     cur: sqlite3.Cursor,
     attraction: dict,
@@ -579,7 +606,7 @@ def _check_availability_inner(
     # Overlapping bookings
     cur.execute(
         """
-        SELECT id, customer_name, start_datetime, duration_minutes
+        SELECT start_datetime, duration_minutes
         FROM   bookings
         WHERE  attraction_id = ?
           AND  status != 'cancelled'
@@ -596,41 +623,12 @@ def _check_availability_inner(
         b_end = b_start + timedelta(minutes=b_dur)
 
         if b_start < end_dt and b_end > start_dt:   # overlap detected
-            # Suggest up to 3 alternative same-day slots
-            suggestions = []
-            candidate = datetime(
-                start_dt.year, start_dt.month, start_dt.day,
-                _OPEN_HOUR, 0,
-            )
-            while len(suggestions) < 3:
-                if candidate.hour >= _CLOSE_HOUR:
-                    break
-                cand_end = candidate + timedelta(minutes=slot_mins)
-                if cand_end.hour > _CLOSE_HOUR or (
-                    cand_end.hour == _CLOSE_HOUR and cand_end.minute > 0
-                ):
-                    break
-                overlap = False
-                for chk in existing:
-                    chk_start = _parse_iso(chk["start_datetime"])
-                    if chk_start is None:
-                        continue
-                    chk_end = chk_start + timedelta(
-                        minutes=_slot_duration(attraction, chk["duration_minutes"])
-                    )
-                    if chk_start < cand_end and chk_end > candidate:
-                        overlap = True
-                        break
-                if not overlap and candidate != start_dt:
-                    suggestions.append(candidate.strftime("%H:%M"))
-                candidate += timedelta(minutes=slot_mins)
-
+            # Who holds the slot is another customer's business: the reason
+            # says only that it is taken.
+            suggestions = _nearest_free_slots(attraction, existing, start_dt, slot_mins)
             result: dict = {
                 "available": False,
-                "reason": (
-                    f"{attraction['name']} is already booked at that time "
-                    f"(booking #{row['id']} for {row['customer_name']})."
-                ),
+                "reason": f"{attraction['name']} is already booked at that time.",
             }
             if suggestions:
                 result["alternative_times_same_day"] = suggestions
