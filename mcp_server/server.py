@@ -2149,10 +2149,23 @@ def get_instagram_dms(unreplied_only: bool = True) -> dict:
                 messages.append(m)
             conn.commit()
 
-            return {
+            # The owner sends or discards drafts outside the chat, so say
+            # where things stand now: an earlier turn's summary may be stale.
+            _ensure_dm_drafts_table(conn)
+            counts = dict(conn.execute("SELECT status, COUNT(*) FROM dm_drafts GROUP BY status").fetchall())
+            waiting = counts.get("pending_approval", 0)
+            result = {
                 "messages": messages,
+                "drafts_waiting_for_owner": waiting,
                 "_security_notice": _UNTRUSTED_CONTENT_NOTICE,
             }
+            if not messages:
+                result["status"] = (
+                    f"No unreplied DMs right now. Drafts: {counts.get('sent', 0)} sent by the owner, "
+                    f"{waiting} waiting for the owner, {counts.get('discarded', 0)} discarded. "
+                    "Report this current state, not what an earlier turn did."
+                )
+            return result
         finally:
             conn.close()
     except Exception as e:
