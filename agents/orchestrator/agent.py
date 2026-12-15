@@ -8,6 +8,11 @@ from google.adk.agents import LlmAgent
 from google.adk.agents.readonly_context import ReadonlyContext
 
 try:
+    from common.read_first import make_read_first
+except ImportError:
+    from agents.common.read_first import make_read_first
+
+try:
     from sales_agent.agent import create_sales_agent
 except ImportError:
     from agents.sales_agent.agent import create_sales_agent
@@ -64,7 +69,11 @@ def create_orchestrator_agent() -> LlmAgent:
         model=os.environ.get("AGENT_MODEL", "gemini-3.1-flash-lite"),
         instruction=build_orchestrator_instruction,
         description="Root coordinator for Innoviz Crown's business automation system.",
-        sub_agents=[create_sales_agent(), create_content_agent(), create_publishing_agent()]
+        sub_agents=[create_sales_agent(), create_content_agent(), create_publishing_agent()],
+        # With no read tools, read-first leaves only transfer_to_agent: the
+        # orchestrator must route every message and cannot answer from an
+        # earlier turn's memory (agents/common/read_first.py).
+        before_model_callback=make_read_first([]),
     )
 
 

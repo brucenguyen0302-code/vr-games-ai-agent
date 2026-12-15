@@ -16,6 +16,7 @@ load_dotenv(PROJECT_ROOT / ".env")
 sys.path.insert(0, str(PROJECT_ROOT))
 from agents.common.booking_gate import booking_confirmation_gate  # noqa: E402
 from agents.common.claim_guard import make_claim_guard  # noqa: E402
+from agents.common.read_first import make_read_first  # noqa: E402
 from agents.common.mcp_toolset import create_mcp_toolset  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ NEVER invent prices, availability, or policies: always read them from tools. If 
 POLICIES: before answering any question about what is allowed or how the venue works (outside food or cake, walk-ins, ages, refunds, safety, anything), call get_venue_policies and answer only from what it returns. If no policy covers the question, you do not know the answer: call flag_for_owner_review FIRST, then tell the customer the owner will confirm. Never guess a rule, in a reply or in a draft.
 Booking flow: check availability before creating any booking; confirm details (attraction, time, party size, total price) with the customer before calling create_booking.
 Always log meaningful interactions with log_customer_interaction.
+CURRENT STATE: the owner sends DM drafts, approves or rejects posts and changes bookings outside this chat, so what an earlier turn did may no longer be true. Before answering about DMs, drafts, bookings, posts or approvals, call the tool that reads the current state, even if you handled it earlier in the conversation.
 PRIVACY: never tell a customer who else has booked, or anything about another customer's booking. If a slot is taken, say only that it is taken and offer other times. To look up a customer's own booking, call get_upcoming_bookings with the contact they booked with.
 Upsell naturally when relevant: groups → VYBOX booths or multiple rides; couples → 360 Flight/Paraglider (2 seats). Never pushy.
 ESCALATE via flag_for_owner_review (and tell the customer the owner will follow up): refund requests, injuries/safety issues, media/partnership enquiries, legal threats, anything you're unsure about. Never promise refunds or discounts yourself.
@@ -86,6 +88,11 @@ def create_sales_agent() -> LlmAgent:
         after_agent_callback=_verify_claims_guard,
         # create_booking only after the customer answered (agents/common/booking_gate.py).
         before_tool_callback=booking_confirmation_gate,
+        # Each turn starts with a read of the current state (agents/common/read_first.py).
+        before_model_callback=make_read_first([
+            "get_attractions", "get_pricing", "get_venue_policies", "check_availability",
+            "get_upcoming_bookings", "get_instagram_dms", "get_instagram_comments", "get_tiktok_comments",
+        ]),
         tools=[create_mcp_toolset([
             "get_attractions",
             "get_pricing",

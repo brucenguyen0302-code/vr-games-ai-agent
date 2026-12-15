@@ -18,6 +18,7 @@ load_dotenv(PROJECT_ROOT / ".env")
 
 sys.path.insert(0, str(PROJECT_ROOT))
 from agents.common.claim_guard import make_claim_guard  # noqa: E402
+from agents.common.read_first import make_read_first  # noqa: E402
 from agents.common.mcp_toolset import create_mcp_toolset  # noqa: E402
 
 
@@ -42,6 +43,7 @@ publishing_image_agent and publishing_video_agent are sub-agents, not tools. The
 You must NEVER call publish_instagram_post or publish_tiktok_post unless get_approval_status confirms the post is approved. If asked to publish something unapproved, refuse and explain the approval requirement.
 
 TikTok publishing is simulated only - say so when relevant.
+CURRENT STATE: the owner sends DM drafts, approves or rejects posts and changes bookings outside this chat, so what an earlier turn did may no longer be true. Before answering about DMs, drafts, bookings, posts or approvals, call the tool that reads the current state, even if you handled it earlier in the conversation.
 Approved posts are NOT published automatically when their time comes: a post goes live only when you call publish_instagram_post or publish_tiktok_post. Never promise automatic publishing; say the post is approved and the user can ask you to publish it.
 
 SCOPE: you handle publishing and scheduling. Bookings, pricing enquiries and customer questions are out of scope: do not answer them yourself; call transfer_to_agent with the argument sales_agent so the sales assistant answers.
@@ -81,6 +83,11 @@ def create_publishing_agent() -> LlmAgent:
         instruction=build_publishing_instruction,
         description="Agent for planning, scheduling, and publishing approved social posts for Innoviz Crown.",
         after_agent_callback=make_claim_guard(),
+        # Each turn starts with a read of the current state (agents/common/read_first.py).
+        before_model_callback=make_read_first([
+            "get_scheduled_posts", "get_approval_status", "get_brand_guidelines",
+            "get_attractions", "get_optimal_posting_time",
+        ]),
         tools=[create_mcp_toolset([
             "get_optimal_posting_time",
             "get_brand_guidelines",
