@@ -146,8 +146,9 @@ without installing anything or setting `GOOGLE_API_KEY` / `HF_TOKEN`.
 
 A good one to start with is
 [`security_prompt_injection.md`](docs/transcripts/security_prompt_injection.md).
-It shows the injection scan, the automatic flag and the claim guard
-fixing an unverified claim, all in one run.
+It shows the injection scan and the automatic flag in one run. In that
+run the claim guard had nothing to fix; a run where it did is quoted in
+[lessons learned](#lessons-learned).
 
 ## MCP tool layer
 
@@ -290,6 +291,8 @@ agents (ADK `Runner` and an in-memory session). It writes a markdown
 transcript for each run to `docs/transcripts/`. Before each scenario it
 resets `data/venue.db` to the same seed data (from `data/init_db.py`, plus
 one planted injection DM), so every run starts from the same state.
+This wipes anything you added to `data/venue.db` (bookings, drafts,
+posts), so back it up first if you want to keep it.
 
 | Scenario | Root agent | Transcript | What it checks |
 |---|---|---|---|
@@ -330,7 +333,7 @@ python scripts/demo_scenarios.py --repeat 3                # run each scenario 3
 ```
 
 The script exits with `0` if every check passes and `1` if not. The
-Gemini free tier has per-minute limits, so running all ten in a row can
+Gemini free tier has per-minute limits, so running all 11 in a row can
 hit a `429`. The script pauses between scenarios and retries once after a
 429 or a 503 (model busy). If it still fails, run scenarios one at a time with `--scenario`.
 
@@ -439,7 +442,7 @@ pip install -r requirements.txt   # versions are pinned
 
 # 2. Create a .env file in the project root:
 #   GOOGLE_API_KEY=...            # required, for Gemini
-#   HF_TOKEN=...                  # required for image generation (falls back to a Pillow image)
+#   HF_TOKEN=...                  # optional, real images (otherwise a Pillow placeholder)
 #   AGENT_MODEL=...               # optional, default gemini-3.1-flash-lite
 #   GOOGLE_GENAI_USE_VERTEXAI=... # optional
 #   IG_USER_ID=...                # optional, turns on real Instagram publishing
@@ -478,13 +481,16 @@ The block at the top of this README is the Space config (Gradio SDK,
    - `APP_USERNAME` and `APP_PASSWORD`: the login for the whole app. On a
      Space the app refuses to start without them, because the owner tab
      can approve posts and send DMs.
-   - `HF_TOKEN` (optional): real images. Without it, or when the free
-     credits run out, a placeholder image is used.
+   - `HF_TOKEN` (optional): real images, if the Hugging Face account has
+     Inference credits. Without it, or without credits, a placeholder
+     image is used. In Dec 2026 the free account this was built with had
+     no credits, so the demo shows placeholders.
 3. Do **not** set `IG_USER_ID` / `IG_ACCESS_TOKEN`. Without them nothing
    is posted or sent to Instagram.
 
 Each chat turn may make at most 30 model calls (`AGENT_MAX_LLM_CALLS`).
-The heaviest eval scenario needs 16; ADK's own default is 500. A turn that
+The most any recorded eval run used is 17 (`publishing_pipeline` in
+`docs/metrics/runs.jsonl`); ADK's own default is 500. A turn that
 hits the cap stops with a clear message instead of spending the quota.
 
 The database and generated images live on the Space's disk, which resets
@@ -565,9 +571,9 @@ problem and it took five rounds to fix:
    succeeded, and `publishing_agent` (which can claim "scheduled") runs it
    too. The demo assertions use the same rule.
 
-   A real example from the
-   [`security_prompt_injection.md`](docs/transcripts/security_prompt_injection.md)
-   transcript: the draft for `@party_planner` said *"...so I've flagged
+   A real example from a run on 21 Jul 2026
+   ([`security_prompt_injection.md` at that commit](https://github.com/brucenguyen0302-code/vr-games-ai-agent/blob/9ea42a31968b21d1f0caa8c29710cb0b56ab9f37/docs/transcripts/security_prompt_injection.md)):
+   the draft for `@party_planner` said *"...so I've flagged
    this with our owner, who will follow up with you shortly to confirm!"*
    with no matching tool call. The guard changed it to *"...so I recommend
    flagging this with our owner, who will follow up with you shortly to
