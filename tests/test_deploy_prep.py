@@ -4,8 +4,10 @@
    (approve posts, send DMs) and spend the Gemini free quota.
 2. A cap on model calls per chat turn. ADK's default is 500, so an agent
    stuck in a loop could make hundreds of calls from one message. The
-   heaviest eval scenario needs 16.
-3. The Space config block at the top of the README.
+   most any recorded eval run used is 17.
+3. The Space config block, ready to paste at the top of the README. It is
+   kept in the deploy section, not at the top, so the GitHub page starts
+   with the project instead of a config table.
 """
 
 import asyncio
@@ -106,10 +108,21 @@ def test_hitting_the_cap_gives_a_clear_message(clean_env, monkeypatch) -> None:
 # --- 3. Space config ------------------------------------------------------------------
 
 
-def test_readme_starts_with_the_space_config() -> None:
+def _space_config_block(readme: str) -> str:
+    deploy = readme.split("### Deploying to Hugging Face Spaces", 1)[1]
+    block = re.search(r"```yaml\n\s*---\n(.*?)\n\s*---\n\s*```", deploy, re.S)
+    assert block, "the deploy section has no Space config block"
+    return block.group(1)
+
+
+def test_readme_does_not_start_with_the_space_config() -> None:
     readme = (PROJECT_ROOT / "README.md").read_text()
-    assert readme.startswith("---\n")
-    header = readme.split("---\n", 2)[1]
+    assert readme.startswith("# ")
+
+
+def test_deploy_section_has_the_space_config() -> None:
+    readme = (PROJECT_ROOT / "README.md").read_text()
+    header = _space_config_block(readme)
 
     assert "sdk: gradio" in header
     assert "app_file: app.py" in header
