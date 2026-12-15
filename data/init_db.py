@@ -308,7 +308,7 @@ CUSTOMER_INTERACTIONS = [
         (NOW - timedelta(days=4)).isoformat(),
         "instagram_comment", "@tourist_tim_au",
         "Comment on a reel asking what the opening hours are and whether they need to book in advance.",
-        "Replied publicly: open Wed-Sun 11am-9pm; walk-ins welcome but booking recommended on weekends. "
+        "Replied publicly with the opening hours; walk-ins welcome but booking recommended on weekends. "
         "Directed to website for the booking form."
     ),
     (
@@ -341,7 +341,8 @@ CUSTOMER_INTERACTIONS = [
 # and so on: those are the owner's to write, and until then the agent must
 # send such questions to the owner instead of guessing.
 POLICIES = [
-    ("opening_hours", "Open Wednesday to Sunday, 11:00 to 21:00 (Sydney time). Closed Monday and Tuesday."),
+    # Opening hours are not seeded here: get_venue_policies reads them from
+    # mcp_server/venue_hours.py, the one place they are written down.
     ("refunds_and_complaints",
      "Refunds, cancellations and complaints are decided by the owner. Do not promise or refuse a refund: "
      "flag it for the owner and tell the customer the owner will follow up."),
