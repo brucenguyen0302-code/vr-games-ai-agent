@@ -51,6 +51,12 @@ def _past_claim(verb: str) -> re.Pattern:
 # Ordered most-specific first: the personal variants are tried before their
 # bare counterparts so "I've escalated" is claimed by the personal pattern
 # and the bare "escalated" pattern doesn't also fire on the same span.
+_AUTO_PUBLISH_RE = re.compile(
+    r"\bwill\s+(?:be\s+)?(?:automatically\s+(?:be\s+)?(?:published|posted)"
+    r"|(?:published|posted|go\s+live)\s+automatically)\b",
+    re.IGNORECASE,
+)
+
 _CLAIM_PATTERNS: list[tuple[re.Pattern, str, str, bool]] = [
     (re.compile(rf"\bi(?:{_APOS_VE}| have) (?:(?:also|already) )?flagged\b", re.IGNORECASE), "flag_for_owner_review", "I have flagged", True),
     (re.compile(rf"\bi(?:{_APOS_VE}| have) (?:(?:also|already) )?escalated\b", re.IGNORECASE), "flag_for_owner_review", "I have escalated", True),
@@ -69,6 +75,10 @@ _CLAIM_PATTERNS: list[tuple[re.Pattern, str, str, bool]] = [
     (re.compile(r"(?<!auto-)(?<!auto )flagged for (?:the )?owner", re.IGNORECASE), "flag_for_owner_review", "flagged for owner", False),
     (re.compile(r"\bescalated\b", re.IGNORECASE), "flag_for_owner_review", "escalated", False),
     (re.compile(r"\blogged\b(?!\s+in\b)", re.IGNORECASE), "log_customer_interaction", "logged", False),
+    # No tool publishes a post at its scheduled time: a post goes live only
+    # when publish_instagram_post/publish_tiktok_post is called. So a promise
+    # of automatic publishing is never backed by any tool ("auto_publish").
+    (_AUTO_PUBLISH_RE, "auto_publish", "will publish automatically", False),
     (_past_claim("booked"), "create_booking", "booked", False),
     (_past_claim("scheduled"), "schedule_post", "scheduled", False),
 ]
@@ -138,16 +148,16 @@ class Claim:
     verified: bool  # True if a matching tool call was actually found
 
 
-# "Your post is scheduled" or "the booking was booked for 2pm" can simply
-# report what a read tool returned this turn; that is not a claim that this
-# turn did the action. So for the "is/was" form only, a successful read call
-# also backs the claim. "has been", "I've", "successfully" and "already" still
-# need the action tool itself.
+# "Your post is scheduled" or "it has been scheduled for Friday" can simply
+# report what a read tool returned this turn, about something an earlier turn
+# did; that is not a claim that this turn did the action. So for the
+# "is/was/has been/have been" forms, a successful read call also backs the
+# claim. "I've", "successfully" and "already" still need the action tool.
 _STATE_READERS = {
-    "schedule_post": frozenset({"get_scheduled_posts"}),
+    "schedule_post": frozenset({"get_scheduled_posts", "get_approval_status"}),
     "create_booking": frozenset({"get_upcoming_bookings"}),
 }
-_STATE_FORM_RE = re.compile(r"(?:is|was)\b", re.IGNORECASE)
+_STATE_FORM_RE = re.compile(r"(?:is|was|has been|have been)\b", re.IGNORECASE)
 
 
 def _accepted_tools(tool_name: str, matched: str) -> frozenset[str]:
@@ -251,10 +261,30 @@ _GERUND_BY_LABEL = {
 _NEUTRALIZE = {
     "flag_for_owner_review": "recommended for owner review",
     "log_customer_interaction": "recommended for logging",
-    "create_booking": "recommended for booking",
-    "schedule_post": "recommended for scheduling",
     "owner_send_dm_draft": "drafted for the owner to send",
 }
+
+
+_PAST_VERB_LABELS = frozenset({"booked", "scheduled"})
+
+
+def _replacement(claim: Claim, matched: str) -> str:
+    """Text that takes the place of an unverified claim and keeps the
+    sentence whole: "It has been scheduled for Friday" becomes "It is not
+    confirmed as scheduled for Friday", not "It recommended for scheduling"."""
+    if claim.personal:
+        return f"I recommend {_GERUND_BY_LABEL[claim.label]}"
+    if claim.tool_name == "auto_publish":
+        return "will not be published automatically"
+    if claim.label in _PAST_VERB_LABELS:
+        lead = matched.lower()
+        if re.match(r"i(?:'ve|’ve| have)\b", lead):  # "I've booked" / "I have booked"
+            return f"I have not {claim.label}"
+        if lead.startswith(("already", "successfully")):
+            return f"not confirmed as {claim.label}"
+        verb = "are" if lead.startswith("have been") else "is"
+        return f"{verb} not confirmed as {claim.label}"
+    return _NEUTRALIZE[claim.tool_name]
 
 
 def rewrite_response(text: str, claims: Iterable[Claim]) -> str:
@@ -274,10 +304,7 @@ def rewrite_response(text: str, claims: Iterable[Claim]) -> str:
 
     out = text
     for c in sorted(bad, key=lambda c: c.start, reverse=True):
-        replacement = (
-            f"I recommend {_GERUND_BY_LABEL[c.label]}" if c.personal else _NEUTRALIZE[c.tool_name]
-        )
-        out = out[: c.start] + replacement + out[c.end :]
+        out = out[: c.start] + _replacement(c, text[c.start : c.end]) + out[c.end :]
 
     # Describe what was corrected by tool name, not by quoting the original
     # claim labels verbatim ("I have flagged", "logged", ...) - those labels
