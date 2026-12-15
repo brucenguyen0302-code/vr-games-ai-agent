@@ -76,6 +76,9 @@ _verify_claims_guard = make_claim_guard()
 def create_sales_agent() -> LlmAgent:
     return LlmAgent(
         name="sales_agent",
+        # Cannot transfer back to the orchestrator, so ADK starts every new
+        # user message at the orchestrator (tests/test_routing.py).
+        disallow_transfer_to_parent=True,
         model=os.environ.get("AGENT_MODEL", "gemini-3.1-flash-lite"),
         instruction=build_sales_instruction,
         description="Agent for customer bookings, pricing, availability, and Instagram DM/comment handling for Innoviz Crown.",

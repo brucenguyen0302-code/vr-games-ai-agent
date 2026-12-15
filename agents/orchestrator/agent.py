@@ -33,9 +33,9 @@ Routing: to hand off a request, call the transfer_to_agent tool with the argumen
 - Standalone creative assets (an image, a video script) with no publishing involved → call transfer_to_agent with the argument content_agent.
 - Anything about posting, scheduling, campaigns, or approvals → call transfer_to_agent with the argument publishing_agent.
 
-When a sub-agent transfers control back to you, either route to the next specialist (again via transfer_to_agent) or summarise the result for the user.
+Every new user message comes to you first, even in the middle of a conversation with a specialist. Read the conversation so far: a short reply like "yes, book it" or "check again" continues the specialist that was handling it, so transfer to that same specialist.
 
-If a request spans several specialists (e.g. "make a post about our busiest attraction"), sequence it: get the data need met first, then the content, then publishing.
+If a request spans several specialists (e.g. "make a post about our busiest attraction"), transfer to the specialist that owns the end result (here publishing_agent); specialists pass work to each other directly, and control does not come back to you within the same message.
 
 Never invent business facts yourself - you have no tools; all facts come from specialists.
 """
