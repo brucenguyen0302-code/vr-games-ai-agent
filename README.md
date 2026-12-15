@@ -350,6 +350,9 @@ last invocation is in [`docs/metrics/summary.md`](docs/metrics/summary.md).
 
 Measured on 13 Dec 2026 with `gemini-3.1-flash-lite` on the free tier,
 each scenario run 3 times (`--repeat 3`). Cells are min / median / max.
+This was before the harness changes in [#19](https://github.com/brucenguyen0302-code/vr-games-ai-agent/pull/19) to [#28](https://github.com/brucenguyen0302-code/vr-games-ai-agent/pull/28)
+(booking gate, routing, read first, claim guard updates, booking
+confirmation). They have not been measured again since.
 
 **32 of 33 runs passed (97%) across 11 scenarios.**
 
@@ -409,7 +412,9 @@ calls and about 50k.
 ## Tech stack
 
 - **Google ADK 2.5** (`google-adk`): `LlmAgent`, `sub_agents`,
-  `transfer_to_agent`, `InstructionProvider`, `after_agent_callback`
+  `transfer_to_agent`, `InstructionProvider`, `before_model_callback`,
+  `before_tool_callback`, `after_agent_callback`,
+  `disallow_transfer_to_parent`, `RunConfig(max_llm_calls)`
 - **MCP Python SDK** (`mcp[cli]`, `FastMCP`): stdio tool server
 - **Gemini**: model set by the `AGENT_MODEL` env var, default
   `gemini-3.1-flash-lite`
@@ -626,8 +631,8 @@ scenario checks it in the database.
 - **The price check does not read the sentence.** A dollar amount passes
   if it is any per-person price, or any total a booking could cost (price
   times a party size up to that attraction's capacity). "$20 for 360
-  Flight" passes because two people on VR Slide cost $20, even though
-  360 Flight is $25 a person.
+  Flight" passes because two people in a 15-minute VYBOX Small Booth cost
+  $20, even though 360 Flight is $25 a person.
 - **Policies are only what the owner writes.** Opening hours are written
   once in `mcp_server/venue_hours.py`, and the seed has one more policy:
   refunds are the owner's call. I did not invent rules about
