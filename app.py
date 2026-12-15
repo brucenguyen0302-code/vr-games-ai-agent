@@ -39,6 +39,7 @@ import httpx
 from dotenv import load_dotenv
 
 import chat_images
+import owner_bookings_ui
 
 PROJECT_ROOT = Path(__file__).parent.resolve()
 load_dotenv(PROJECT_ROOT / ".env")
@@ -721,6 +722,8 @@ def build_demo() -> gr.Blocks:
             dm_discard_btn.click(discard_dm_action, inputs=[dm_id], outputs=[dm_status]).then(
                 refresh_dm_drafts, outputs=[dm_table]
             )
+
+            owner_bookings_ui.build_section(demo)
 
         with gr.Tab("About"):
             gr.Markdown(ABOUT_MD)
