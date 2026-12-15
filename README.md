@@ -112,7 +112,7 @@ fixing an unverified claim, all in one run.
 ## MCP tool layer
 
 All business logic is in one MCP server (`mcp_server/server.py`, stdio,
-24 tools). Each agent opens its own connection, and each one gets a
+25 tools). Each agent opens its own connection, and each one gets a
 `tool_filter` that lists the tools it may use. So `sales_agent` can't call
 `publish_instagram_post` at all, whatever its prompt says, because the
 tool is not in its list.
@@ -121,6 +121,7 @@ tool is not in its list.
 |---|---|---|---|
 | `get_attractions` | Booking | List attractions with their pricing | sales_agent, image_agent, video_agent, publishing_agent |
 | `get_pricing` | Booking | Look up pricing, optionally for one attraction | sales_agent |
+| `get_venue_policies` | Booking | Read the venue's written policies. Opening hours come from `mcp_server/venue_hours.py`, the rest from the `policies` table | sales_agent |
 | `check_availability` | Booking | Check a time slot against opening hours and existing bookings | sales_agent |
 | `create_booking` | Booking | Create a `pending` booking. The price is always read from the DB | sales_agent |
 | `get_upcoming_bookings` | Booking | List bookings in a date range, excluding cancelled ones, without customer names or contacts; with a contact, that customer's own bookings | sales_agent |
@@ -587,8 +588,9 @@ scenario checks it in the database.
   times a party size up to that attraction's capacity). "$20 for 360
   Flight" passes because two people on VR Slide cost $20, even though
   360 Flight is $25 a person.
-- **Policies are only what the owner writes.** The seed has two: opening
-  hours, and refunds being the owner's call. I did not invent rules about
+- **Policies are only what the owner writes.** Opening hours are written
+  once in `mcp_server/venue_hours.py`, and the seed has one more policy:
+  refunds are the owner's call. I did not invent rules about
   food, walk-ins or ages for a real venue, so for now every such question
   goes to the owner. Add rows to the `policies` table to answer them.
 - **The policy eval reads wording.** `dm_policy_not_covered` checks the
@@ -598,6 +600,17 @@ scenario checks it in the database.
 - **The guard stays out when a sub-agent answers last.** If
   `publishing_agent` hands the turn to its image or video agent, its own
   earlier text is not checked.
+- **Holiday hours are not modelled.** `venue_hours.py` has one set of hours
+  per weekday, taken from Bankstown Central's site on 15 Dec 2026. Public
+  holidays and special trading days use the normal weekday hours.
+- **Old pending bookings stay in the owner's list.** The Owner tab lists
+  every pending booking, including ones whose date has passed. The owner
+  clears them with Cancel. A pending booking also holds its slot until the
+  owner decides.
+- **Looking up a booking by contact does not check who is asking.** Anyone
+  who gives a customer's contact sees that customer's bookings. The demo
+  has no login for customers, so there is no way to prove the contact is
+  theirs.
 - **Interaction logs can overstate what happened.** The `summary` and
   `outcome` in `log_customer_interaction` are free text written by the
   agent. The checks confirm the log row was created, but not that its
