@@ -36,6 +36,8 @@ from typing import Any
 import gradio as gr
 from dotenv import load_dotenv
 
+import chat_images
+
 PROJECT_ROOT = Path(__file__).parent.resolve()
 load_dotenv(PROJECT_ROOT / ".env")
 
@@ -57,6 +59,11 @@ _VENUE_TZ = ZoneInfo("Australia/Sydney")  # AEST/AEDT, same clock as mcp_server.
 # ADK's default is 500 model calls per run. The heaviest eval scenario needs
 # 16, so 30 leaves room while stopping an agent stuck in a loop early.
 DEFAULT_MAX_LLM_CALLS = 30
+
+
+def gradio_allowed_paths() -> list[str]:
+    """Folders the browser may load files from: generated images only."""
+    return [str(PROJECT_ROOT / chat_images.GENERATED_DIR)]
 
 
 def auth_from_env() -> tuple[str, str] | None:
@@ -265,12 +272,14 @@ async def chat_respond(message: str, history: list[dict], session_id: str):
     limits = run_config()
     trace_lines: list[str] = []
     final_text = ""
+    images: list[Path] = []
     try:
         new_message = types.Content(role="user", parts=[types.Part.from_text(text=message)])
         async for event in runner.run_async(
             user_id=_CHAT_USER_ID, session_id=session_id, new_message=new_message, run_config=limits
         ):
             trace_lines.extend(_render_trace_line(event))
+            images.extend(chat_images.images_in_event(event, PROJECT_ROOT))
             if event.content and event.content.parts:
                 for part in event.content.parts:
                     if part.text:
@@ -297,6 +306,7 @@ async def chat_respond(message: str, history: list[dict], session_id: str):
         return history, "", trace_md, session_id
 
     history.append({"role": "assistant", "content": final_text or "(no response)"})
+    history.extend(chat_images.image_message(image) for image in dict.fromkeys(images))
     trace_md = "\n".join(trace_lines) if trace_lines else "_No tool calls or transfers this turn._"
     return history, "", trace_md, session_id
 
@@ -424,7 +434,8 @@ def on_row_select(rows: list[dict], evt: gr.SelectData):
         return None, None, "", ""
     row = rows[idx]
     image_path = row.get("image_path") or ""
-    image_value = image_path if image_path and Path(image_path).is_file() else None
+    image_file = chat_images.resolve_generated(image_path, PROJECT_ROOT)
+    image_value = str(image_file) if image_file else None
     return image_value, row["approval_id"], row["caption"], image_path
 
 
@@ -690,4 +701,4 @@ def build_demo() -> gr.Blocks:
 demo = build_demo()
 
 if __name__ == "__main__":
-    demo.queue().launch(auth=auth_from_env())
+    demo.queue().launch(auth=auth_from_env(), allowed_paths=gradio_allowed_paths())

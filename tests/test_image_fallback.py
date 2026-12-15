@@ -40,7 +40,7 @@ def test_fallback_still_saves_an_image(failing_hf: Path) -> None:
     result = _generate()
 
     assert "error" not in result
-    assert Path(result["path"]).is_file()
+    assert (failing_hf / result["path"]).is_file()  # the path is relative to the project
     assert result["provider"] == "placeholder"
 
 

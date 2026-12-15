@@ -1178,8 +1178,9 @@ def _generate_image_mock(prompt: str, path: Path) -> dict:
 # it as "the image failed" and told the user so, though a file had been saved.
 _PLACEHOLDER_NOTE = (
     "The image service is not available right now, so a branded placeholder "
-    "image was saved at this path instead. The image was created: give the "
-    "user the path and say it is a placeholder they can replace later."
+    "image was saved at this path instead. Tell the user a placeholder image was "
+    "saved (not that the image was generated), give the path, and say they can "
+    "replace it later. This is not a failure."
 )
 
 
@@ -1360,7 +1361,9 @@ def generate_image(prompt: str, filename: str) -> dict:
             result = {**result, "note": _PLACEHOLDER_NOTE}
 
         return {
-            "path": str(out_path),
+            # Relative to the project: a visitor cannot open a server path,
+            # and the full path would show the server's folders.
+            "path": out_path.relative_to(PROJECT_ROOT).as_posix(),
             "final_prompt": final_prompt,
             **result,
         }
