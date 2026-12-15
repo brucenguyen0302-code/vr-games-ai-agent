@@ -123,7 +123,7 @@ tool is not in its list.
 | `get_pricing` | Booking | Look up pricing, optionally for one attraction | sales_agent |
 | `check_availability` | Booking | Check a time slot against opening hours and existing bookings | sales_agent |
 | `create_booking` | Booking | Create a `pending` booking. The price is always read from the DB | sales_agent |
-| `get_upcoming_bookings` | Booking | List bookings in a date range, excluding cancelled ones | sales_agent |
+| `get_upcoming_bookings` | Booking | List bookings in a date range, excluding cancelled ones, without customer names or contacts; with a contact, that customer's own bookings | sales_agent |
 | `log_customer_interaction` | Booking | Record a DM, comment or walk-in in the CRM | sales_agent |
 | `get_brand_guidelines` | Content | Read brand voice and visual style | image_agent, video_agent, publishing_agent |
 | `generate_image` | Content | Generate an image with FLUX.1-schnell (brand style added to the prompt). Falls back to a Pillow image on failure | image_agent |
