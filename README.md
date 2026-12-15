@@ -1,17 +1,3 @@
----
-title: Innoviz Crown Business Agent
-emoji: 🎮
-colorFrom: purple
-colorTo: pink
-sdk: gradio
-sdk_version: 6.20.0
-python_version: "3.11"
-app_file: app.py
-pinned: false
-license: mit
-short_description: Multi-agent business assistant with an MCP tool layer
----
-
 # Innoviz Crown Business Agent
 
 [![tests](https://github.com/brucenguyen0302-code/vr-games-ai-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/brucenguyen0302-code/vr-games-ai-agent/actions/workflows/tests.yml)
@@ -471,11 +457,30 @@ python scripts/demo_scenarios.py
 
 ### Deploying to Hugging Face Spaces
 
-The block at the top of this README is the Space config (Gradio SDK,
-`app.py`, Python 3.11). To deploy:
+A Space reads its config from a YAML block at the very top of
+`README.md`. It is kept here instead, so the GitHub page starts with the
+project. To deploy:
 
-1. Create a Space with the Gradio SDK and push this repository to it.
-2. In the Space settings, add these **secrets**:
+1. Paste this block at the top of `README.md`:
+
+   ```yaml
+   ---
+   title: Innoviz Crown Business Agent
+   emoji: 🎮
+   colorFrom: purple
+   colorTo: pink
+   sdk: gradio
+   sdk_version: 6.20.0
+   python_version: "3.11"
+   app_file: app.py
+   pinned: false
+   license: mit
+   short_description: Multi-agent business assistant with an MCP tool layer
+   ---
+   ```
+
+2. Create a Space with the Gradio SDK and push this repository to it.
+3. In the Space settings, add these **secrets**:
    - `GOOGLE_API_KEY`: a key on the Gemini free tier. Do not turn on
      billing for that project, so usage cannot cost money.
    - `APP_USERNAME` and `APP_PASSWORD`: the login for the whole app. On a
@@ -485,7 +490,7 @@ The block at the top of this README is the Space config (Gradio SDK,
      Inference credits. Without it, or without credits, a placeholder
      image is used. In Dec 2026 the free account this was built with had
      no credits, so the demo shows placeholders.
-3. Do **not** set `IG_USER_ID` / `IG_ACCESS_TOKEN`. Without them nothing
+4. Do **not** set `IG_USER_ID` / `IG_ACCESS_TOKEN`. Without them nothing
    is posted or sent to Instagram.
 
 Each chat turn may make at most 30 model calls (`AGENT_MAX_LLM_CALLS`).
@@ -662,6 +667,10 @@ scenario checks it in the database.
   who gives a customer's contact sees that customer's bookings. The demo
   has no login for customers, so there is no way to prove the contact is
   theirs.
+- **`mcp_server/server.py` is one large file.** All 25 tools and their
+  helpers are in one 2,679-line module, and `scripts/demo_scenarios.py` is
+  929 lines. They work and are tested, but they would be easier to read
+  split by domain (bookings, content, publishing, messaging).
 - **Interaction logs can overstate what happened.** The `summary` and
   `outcome` in `log_customer_interaction` are free text written by the
   agent. The checks confirm the log row was created, but not that its

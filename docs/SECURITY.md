@@ -163,8 +163,8 @@ minutes of a push.
   - Hugging Face tokens (`hf_[0-9A-Za-z]{20,}`)
   - Meta/Facebook Graph API tokens (`EAA[0-9A-Za-z]{20,}`)
   - Generic `key/token/secret/password = "<long string>"` assignments
-  - Exits non-zero and prints `file:line` for every match, so it can be
-    wired into CI or a pre-commit/pre-push hook.
+  - Exits non-zero and prints `file:line` for every match. CI runs it on
+    every push and pull request (`.github/workflows/tests.yml`).
 - `.env` (real secrets: `HF_TOKEN`, `IG_USER_ID`, `IG_ACCESS_TOKEN`,
   `GOOGLE_API_KEY`, etc.) is gitignored (see `.gitignore`).
 - `generated/` (AI-generated images, not source) is gitignored too, to
