@@ -179,6 +179,13 @@ DM replies work the same way. `sales_agent` only has
 can call it. The owner sends or discards drafts with `dms`, `send <id>` and
 `discard <id>` in `owner_console.py`, or in the Gradio owner tab.
 
+Bookings work the same way. `create_booking` stores a booking as
+`'pending'`, and its result tells the agent to say the venue will confirm
+it. Confirming or cancelling is in `mcp_server/owner_bookings.py`, plain
+functions that are not MCP tools, used by the "Bookings waiting for
+confirmation" section of the Gradio owner tab. A cancelled booking frees
+its slot.
+
 ## Security
 
 The full write-up is in [`docs/SECURITY.md`](docs/SECURITY.md). In short:
