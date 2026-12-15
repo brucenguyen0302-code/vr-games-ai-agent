@@ -21,7 +21,7 @@ def test_policies_come_from_the_database(venue_db) -> None:
     topics = {p["topic"] for p in result["policies"]}
     assert {"opening_hours", "refunds_and_complaints"} <= topics
     hours = next(p["policy"] for p in result["policies"] if p["topic"] == "opening_hours")
-    assert "Wednesday" in hours and "11:00" in hours
+    assert "every day" in hours and "9:00" in hours
 
 
 def test_anything_not_covered_goes_to_the_owner(venue_db) -> None:
@@ -46,7 +46,8 @@ def test_an_older_database_without_the_table_still_answers(venue_db) -> None:
 
     result = server.get_venue_policies()
 
-    assert result["policies"] == []
+    # Opening hours come from mcp_server/venue_hours.py, so they are still there.
+    assert [p["topic"] for p in result["policies"]] == ["opening_hours"]
     assert "flag_for_owner_review" in result["not_covered"]
 
 

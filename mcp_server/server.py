@@ -36,6 +36,13 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 from zoneinfo import ZoneInfo
 
+# Run as a script over stdio (agents/common/mcp_toolset.py) or imported as
+# mcp_server.server (tests): the sibling module is found either way.
+try:
+    from mcp_server import venue_hours
+except ImportError:
+    import venue_hours
+
 # The venue's own clock. Sydney moves between AEST (UTC+10) and AEDT
 # (UTC+11), so a fixed +10 offset is an hour off for half the year.
 VENUE_TZ = ZoneInfo("Australia/Sydney")
@@ -402,10 +409,7 @@ def get_attractions() -> list[dict]:
 # Shared helpers (not exposed as tools)
 # ---------------------------------------------------------------------------
 
-# Venue opens Wed(2)-Sun(6); closed Mon(0) and Tue(1).
-_OPEN_DAYS   = {2, 3, 4, 5, 6}   # weekday() values
-_OPEN_HOUR   = 11                  # 11:00 local
-_CLOSE_HOUR  = 21                  # 21:00 local (last session must start before this)
+# Opening hours live in mcp_server/venue_hours.py (one source).
 
 # Slot occupied by a ride booking (rides have no duration in the DB)
 _RIDE_SLOT_MINUTES = 15
@@ -528,10 +532,13 @@ def _nearest_free_slots(attraction, existing, start_dt, slot_mins: int, limit: i
     from datetime import datetime, timedelta
 
     free: list[datetime] = []
-    candidate = datetime(start_dt.year, start_dt.month, start_dt.day, _OPEN_HOUR, 0)
-    while candidate.hour < _CLOSE_HOUR:
+    hours = venue_hours.hours_on(start_dt.date())
+    if hours is None:
+        return []
+    candidate, closes = hours
+    while candidate < closes:
         cand_end = candidate + timedelta(minutes=slot_mins)
-        if cand_end.hour > _CLOSE_HOUR or (cand_end.hour == _CLOSE_HOUR and cand_end.minute > 0):
+        if cand_end > closes:
             break
         taken = False
         for chk in existing:
@@ -565,41 +572,31 @@ def _check_availability_inner(
     slot_mins = _slot_duration(attraction, duration_minutes)
     end_dt    = start_dt + timedelta(minutes=slot_mins)
 
-    # Opening day
-    if start_dt.weekday() not in _OPEN_DAYS:
+    # Opening day and hours (mcp_server/venue_hours.py)
+    hours = venue_hours.hours_on(start_dt.date())
+    if hours is None:
         return {
             "available": False,
-            "reason": (
-                f"Venue is closed on {start_dt.strftime('%A')}s. "
-                "Open Wednesday-Sunday."
-            ),
+            "reason": f"Venue is closed on {start_dt.strftime('%A')}s. {venue_hours.describe()}",
         }
-
-    # Opening hours - start
-    if start_dt.hour < _OPEN_HOUR:
+    opens, closes = hours
+    day = start_dt.strftime("%A")
+    if start_dt < opens:
         return {
             "available": False,
-            "reason": (
-                f"Start time {start_dt.strftime('%H:%M')} is before opening "
-                f"({_OPEN_HOUR:02d}:00)."
-            ),
+            "reason": f"Start time {start_dt.strftime('%H:%M')} is before opening ({opens.strftime('%H:%M')} on {day}).",
         }
-    if start_dt.hour >= _CLOSE_HOUR:
+    if start_dt >= closes:
         return {
             "available": False,
-            "reason": (
-                f"Start time {start_dt.strftime('%H:%M')} is at or after closing "
-                f"({_CLOSE_HOUR:02d}:00)."
-            ),
+            "reason": f"Start time {start_dt.strftime('%H:%M')} is at or after closing ({closes.strftime('%H:%M')} on {day}).",
         }
-
-    # Opening hours - end
-    if end_dt.hour > _CLOSE_HOUR or (end_dt.hour == _CLOSE_HOUR and end_dt.minute > 0):
+    if end_dt > closes:
         return {
             "available": False,
             "reason": (
                 f"Session would end at {end_dt.strftime('%H:%M')}, after closing "
-                f"({_CLOSE_HOUR:02d}:00)."
+                f"({closes.strftime('%H:%M')} on {day})."
             ),
         }
 
@@ -735,9 +732,9 @@ def check_availability(
 
     Checks performed (in order):
         1. Attraction name resolves to a known attraction.
-        2. Day of week is Wed-Sun (closed Mon-Tue).
-        3. Start time >= 11:00 and < 21:00.
-        4. Session end time <= 21:00.
+        2. The venue is open that day (opening hours: get_venue_policies).
+        3. Start time is at or after opening and before closing that day.
+        4. The session ends by closing time that day.
         5. No overlapping non-cancelled booking on that attraction.
     """
     try:
@@ -1258,7 +1255,11 @@ def get_venue_policies() -> dict:
             rows = conn.execute("SELECT topic, policy FROM policies ORDER BY topic").fetchall() if exists else []
         finally:
             conn.close()
-        return {"policies": [dict(r) for r in rows], "not_covered": _NOT_COVERED_RULE}
+        # Opening hours come from venue_hours, never from an old database row.
+        hours = {"topic": "opening_hours", "policy": venue_hours.describe()}
+        written = [dict(r) for r in rows if r["topic"] != "opening_hours"]
+        policies = sorted([hours, *written], key=lambda p: p["topic"])
+        return {"policies": policies, "not_covered": _NOT_COVERED_RULE}
     except Exception as e:
         return {"error": str(e), "not_covered": _NOT_COVERED_RULE}
 

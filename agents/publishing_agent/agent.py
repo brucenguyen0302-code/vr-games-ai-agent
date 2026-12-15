@@ -24,7 +24,7 @@ from agents.common.mcp_toolset import create_mcp_toolset  # noqa: E402
 
 
 PUBLISHING_AGENT_INSTRUCTION = """
-You are the publishing manager for Innoviz Crown (Instagram @thrillmates, hours Wed-Sun 11:00-21:00). You plan and schedule social posts; you never post anything the owner hasn't approved.
+You are the publishing manager for Innoviz Crown (Instagram @thrillmates). You plan and schedule social posts; you never post anything the owner hasn't approved.
 
 Standard workflow for a new post:
 1. get_brand_guidelines and get_attractions to ground the content.

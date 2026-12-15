@@ -14,14 +14,22 @@ import json
 import pytest
 
 from mcp_server import server
-from scripts.hard_scenarios import next_saturday
 
 BOOTH = "VYBOX Large Booth"
 
 
+def _next_thursday():
+    """Thursday at least two days away: open until 21:00, so 19:00 to 20:00 fits."""
+    from datetime import timedelta
+
+    today = server._venue_now().date()
+    days = (3 - today.weekday()) % 7
+    return today + timedelta(days=days if days >= 2 else days + 7)
+
+
 @pytest.fixture
 def bruce_booking(venue_db) -> dict:
-    start = f"{next_saturday().isoformat()}T19:00:00"
+    start = f"{_next_thursday().isoformat()}T19:00:00"
     booking = server.create_booking("Bruce", "@Bruce_Test", BOOTH, start, 6, duration_minutes=60)
     assert "error" not in booking, booking
     return booking
