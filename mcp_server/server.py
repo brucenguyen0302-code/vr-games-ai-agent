@@ -937,23 +937,32 @@ def create_booking(
 
 
 @mcp.tool()
-def get_upcoming_bookings(days_ahead: int = 7) -> list[dict] | dict:
+def get_upcoming_bookings(days_ahead: int = 7, contact: str | None = None) -> list[dict] | dict:
     """
-    Return all non-cancelled bookings from now until now + days_ahead days,
+    Return non-cancelled bookings from now until now + days_ahead days,
     joined with attraction names, ordered by start time ascending.
+
+    Bookings belong to other customers, so the list has no names or
+    contacts: it shows what is taken, not who took it. To look up a
+    customer's own booking, pass the contact they booked with.
 
     Parameters
     ----------
     days_ahead : int
         How many days into the future to look (default 7). Use a larger value
         (e.g. 30) for a broader schedule view.
+    contact : str or None
+        The customer's own contact (Instagram handle, email or phone). When
+        given, only that customer's bookings are returned, with their name
+        and contact. Case and a leading "@" are ignored.
 
     Returns
     -------
     List of booking dicts, each containing:
-        id, customer_name, contact, attraction_id, attraction_name,
-        start_datetime (ISO 8601 naive local), duration_minutes (None for
-        rides), party_size, status ('confirmed' or 'pending'), total_price_aud.
+        id, attraction_id, attraction_name, start_datetime (ISO 8601 naive
+        local), duration_minutes (None for rides), party_size, status
+        ('confirmed' or 'pending'), total_price_aud; plus customer_name and
+        contact when `contact` is given.
 
     Returns an empty list if no upcoming non-cancelled bookings exist in the
     given window.
@@ -983,13 +992,23 @@ def get_upcoming_bookings(days_ahead: int = 7) -> list[dict] | dict:
                 """,
                 (now.isoformat(), cutoff.isoformat()),
             )
-            return [dict(row) for row in cur.fetchall()]
+            rows = [dict(row) for row in cur.fetchall()]
+            if contact is not None:
+                wanted = _norm_contact(contact)
+                return [r for r in rows if wanted and _norm_contact(r["contact"]) == wanted]
+            private = ("customer_name", "contact")
+            return [{k: v for k, v in r.items() if k not in private} for r in rows]
 
         finally:
             conn.close()
 
     except Exception as e:
         return {"error": str(e)}
+
+
+def _norm_contact(value: str | None) -> str:
+    """"@Bruce_Test", "bruce_test" and " @BRUCE_TEST " are the same contact."""
+    return (value or "").strip().lstrip("@").lower()
 
 
 @mcp.tool()
