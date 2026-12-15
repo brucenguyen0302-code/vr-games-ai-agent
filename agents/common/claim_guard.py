@@ -17,15 +17,21 @@ from typing import Callable, Iterable
 
 from google.genai import types
 
-from agents.common.claim_verifier import find_claims, response_failed, rewrite_response, unverified
+from agents.common.claim_verifier import (
+    SLOT_TAKEN,
+    find_claims,
+    response_failed,
+    rewrite_response,
+    slot_taken_evidence,
+    unverified,
+)
 
 logger = logging.getLogger(__name__)
 
 
-def tool_outcomes(events: Iterable) -> list[tuple[str, dict, bool]]:
-    """(tool name, args, succeeded) for each tool call in `events`, in call
-    order. Calls and results are paired by id; a call with no result counts
-    as not succeeded. transfer_to_agent is control flow and is skipped."""
+def _paired(events: Iterable) -> list[tuple[str, dict, object, bool]]:
+    """(tool name, args, result, has_result) for each tool call, in call order.
+    Calls and results are paired by id. transfer_to_agent is skipped."""
     calls: list[tuple[str | None, str, dict]] = []
     results: dict[str, object] = {}
     for event in events:
@@ -35,10 +41,26 @@ def tool_outcomes(events: Iterable) -> list[tuple[str, dict, bool]]:
                 calls.append((fc.id, fc.name, dict(fc.args or {})))
             elif fr and fr.id:
                 results[fr.id] = fr.response
-    return [
-        (name, args, call_id in results and not response_failed(results[call_id]))
-        for call_id, name, args in calls
-    ]
+    return [(name, args, results.get(call_id), call_id in results) for call_id, name, args in calls]
+
+
+def tool_outcomes(events: Iterable) -> list[tuple[str, dict, bool]]:
+    """(tool name, args, succeeded) for each tool call in `events`, in call
+    order. A call with no result counts as not succeeded."""
+    return [(name, args, has and not response_failed(result)) for name, args, result, has in _paired(events)]
+
+
+def evidence(events: Iterable) -> list[tuple[str, dict]]:
+    """What backs a claim: each successful call, plus SLOT_TAKEN next to a
+    check_availability whose result says the slot is already booked."""
+    found: list[tuple[str, dict]] = []
+    for name, args, result, has in _paired(events):
+        if not has or response_failed(result):
+            continue
+        found.append((name, args))
+        if slot_taken_evidence(name, result):
+            found.append((SLOT_TAKEN, args))
+    return found
 
 
 def make_claim_guard() -> Callable:
@@ -65,7 +87,7 @@ def make_claim_guard() -> Callable:
         if not response_text:
             return None
 
-        done = [(name, args) for name, args, ok in tool_outcomes(events) if ok]
+        done = evidence(events)
         claims = find_claims(response_text, done)
         bad = unverified(claims)
         if not bad:
