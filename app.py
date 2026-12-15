@@ -26,6 +26,7 @@ import importlib.util
 import logging
 import math
 import re
+import socket
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -34,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 import gradio as gr
+import httpx
 from dotenv import load_dotenv
 
 import chat_images
@@ -234,6 +236,29 @@ def _render_trace_line(event: Any) -> list[str]:
     return lines
 
 
+NETWORK_ERROR_MESSAGE = (
+    "⚠️ I can't reach the AI service right now. Check the internet connection, "
+    "then send your message again."
+)
+
+
+def _network_cause(exc: BaseException) -> BaseException | None:
+    """The network error behind `exc`, following "raise ... from ..." links:
+    ADK re-raises a lost connection as its own error."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, (httpx.TransportError, socket.gaierror, ConnectionError, TimeoutError)):
+            return current
+        current = current.__cause__ or current.__context__
+    return None
+
+
+def _is_network_error(exc: BaseException) -> bool:
+    return _network_cause(exc) is not None
+
+
 async def chat_respond(message: str, history: list[dict], session_id: str):
     message = (message or "").strip()
     if not message:
@@ -300,6 +325,11 @@ async def chat_respond(message: str, history: list[dict], session_id: str):
         trace_md = "\n".join(trace_lines) if trace_lines else "_No tool calls recorded before the error._"
         return history, "", trace_md, session_id
     except Exception as exc:  # noqa: BLE001 - last-resort guard so a bad turn never crashes the UI
+        if _is_network_error(exc):
+            logger.warning("Could not reach the model API: %s", _network_cause(exc))
+            history.append({"role": "assistant", "content": NETWORK_ERROR_MESSAGE})
+            trace_md = "\n".join(trace_lines) if trace_lines else "_No trace available._"
+            return history, "", trace_md, session_id
         logger.exception("Unexpected error handling a chat turn")
         history.append({"role": "assistant", "content": f"⚠️ Something went wrong: {exc}"})
         trace_md = "\n".join(trace_lines) if trace_lines else "_No trace available._"
