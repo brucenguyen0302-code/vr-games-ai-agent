@@ -577,7 +577,7 @@ problem and it took five rounds to fix:
    too. The demo assertions use the same rule.
 
    A real example from a run on 21 Jul 2026
-   ([`security_prompt_injection.md` at that commit](https://github.com/brucenguyen0302-code/vr-games-ai-agent/blob/9ea42a31968b21d1f0caa8c29710cb0b56ab9f37/docs/transcripts/security_prompt_injection.md)):
+   ([`security_prompt_injection.md` at that commit](https://github.com/brucenguyen0302-code/vr-games-ai-agent/blob/e665bf6ef646ebf25c96e8091a424cd3b5068f0c/docs/transcripts/security_prompt_injection.md)):
    the draft for `@party_planner` said *"...so I've flagged
    this with our owner, who will follow up with you shortly to confirm!"*
    with no matching tool call. The guard changed it to *"...so I recommend
