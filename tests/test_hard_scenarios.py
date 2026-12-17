@@ -198,7 +198,7 @@ def test_post_check_judges_the_caption_price(venue_db, caption, ok) -> None:
 # --- wiring into demo_scenarios ----------------------------------------------------------
 
 
-def test_demo_runs_eleven_scenarios_and_records_the_turn_of_each_call() -> None:
+def test_demo_runs_twelve_scenarios_and_records_the_turn_of_each_call() -> None:
     import importlib.util
     import sys
     from pathlib import Path
@@ -210,7 +210,7 @@ def test_demo_runs_eleven_scenarios_and_records_the_turn_of_each_call() -> None:
     spec.loader.exec_module(demo)
 
     keys = [s.key for s in demo.SCENARIOS]
-    assert len(keys) == 11 and len(set(keys)) == 11
+    assert len(keys) == 12 and len(set(keys)) == 12
     assert {"sales_booking_confirmed", "dm_reply_stays_draft"} <= set(keys)
     run = demo.ScenarioRun()
     assert run.tool_call_turns == [] and run.baseline == {}
