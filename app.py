@@ -544,8 +544,8 @@ entertainment venue in Australia.
 - **`sales_agent`** - bookings, pricing, availability, and Instagram DM/comment
   triage. It is the only agent that touches untrusted external input (customer
   messages), and carries its own prompt-injection defenses.
-- **`content_agent`** - a thin router to `image_agent` / `video_agent` for
-  standalone creative assets, with no publishing involved.
+- **`content_agent`** - makes standalone images and video scripts itself,
+  with no publishing involved.
 - **`publishing_agent`** - plans, schedules, and (once approved) publishes
   social posts.
 

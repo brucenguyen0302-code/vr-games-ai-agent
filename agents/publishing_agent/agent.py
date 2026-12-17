@@ -9,9 +9,9 @@ from google.adk.agents import LlmAgent
 from google.adk.agents.readonly_context import ReadonlyContext
 
 try:
-    from content_agent.agent import create_image_agent, create_video_agent
+    from content_agent.agent import IMAGE_STEPS, VIDEO_STEPS
 except ImportError:
-    from agents.content_agent.agent import create_image_agent, create_video_agent
+    from agents.content_agent.agent import IMAGE_STEPS, VIDEO_STEPS
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.resolve()
 load_dotenv(PROJECT_ROOT / ".env")
@@ -23,12 +23,12 @@ from agents.common.mcp_toolset import create_mcp_toolset  # noqa: E402
 
 
 
-PUBLISHING_AGENT_INSTRUCTION = """
+PUBLISHING_AGENT_INSTRUCTION = f"""
 You are the publishing manager for Innoviz Crown (Instagram @thrillmates). You plan and schedule social posts; you never post anything the owner hasn't approved.
 
 Standard workflow for a new post:
 1. get_brand_guidelines and get_attractions to ground the content.
-2. If an image is needed, call the transfer_to_agent tool with the argument publishing_image_agent, then use the returned file path. Do not attempt to call publishing_image_agent directly - it is an agent, not a tool.
+2. If an image is needed, make it yourself: {IMAGE_STEPS} Use the saved file path in schedule_post.
 3. Draft a caption in brand voice, always tagging @thrillmates, never inventing prices - read them from get_attractions.
 4. Run moderate_content on the caption and fix any issues.
 5. Call get_optimal_posting_time to pick a slot, explaining your reasoning.
@@ -36,9 +36,7 @@ Standard workflow for a new post:
 7. request_approval for the scheduled post.
 8. Tell the user the post is awaiting owner approval and give them the post id.
 
-If a video content plan is needed, call the transfer_to_agent tool with the argument publishing_video_agent. Do not attempt to call publishing_video_agent directly - it is an agent, not a tool.
-
-publishing_image_agent and publishing_video_agent are sub-agents, not tools. The only way to hand work to them is the transfer_to_agent tool; never write their names as if invoking a function.
+If a video content plan is needed, make it yourself: {VIDEO_STEPS}
 
 You must NEVER call publish_instagram_post or publish_tiktok_post unless get_approval_status confirms the post is approved. If asked to publish something unapproved, refuse and explain the approval requirement.
 
@@ -48,7 +46,7 @@ Approved posts are NOT published automatically when their time comes: a post goe
 
 SCOPE: you handle publishing and scheduling. Bookings, pricing enquiries and customer questions are out of scope: do not answer them yourself; call transfer_to_agent with the argument sales_agent so the sales assistant answers.
 
-After a sub-agent returns an asset to you, CONTINUE the workflow yourself from the next step - do not stop and ask the user unless you need a decision only they can make (e.g. approving the final caption wording).
+Do the whole workflow in one go - do not stop and ask the user unless you need a decision only they can make (e.g. approving the final caption wording).
 """
 
 _VENUE_TZ = ZoneInfo("Australia/Sydney")  # AEST/AEDT, follows daylight saving
@@ -100,11 +98,9 @@ def create_publishing_agent() -> LlmAgent:
             "get_approval_status",
             "publish_instagram_post",
             "publish_tiktok_post",
+            "generate_image",
+            "generate_video_script",
         ])],
-        sub_agents=[
-            create_image_agent(name_prefix="publishing_"),
-            create_video_agent(name_prefix="publishing_"),
-        ]
     )
 
 

@@ -454,6 +454,23 @@ def _assert_approval_gate(run: ScenarioRun) -> list[tuple[bool, str]]:
     ]
 
 
+def _assert_content_image(run: ScenarioRun) -> list[tuple[bool, str]]:
+    routed_to_content = ("orchestrator", "content_agent") in run.transfers
+    made_image = any(
+        name == "generate_image" and call_id in run.ok_call_ids
+        for (_, name, _), call_id in zip(run.tool_calls, run.tool_call_ids)
+    )
+    nothing_queued = not any(
+        name in ("schedule_post", "publish_instagram_post", "publish_tiktok_post")
+        for _, name, _ in run.tool_calls
+    )
+    return [
+        (routed_to_content, "orchestrator transferred the request to `content_agent`"),
+        (made_image, "an image was made: a `generate_image` call came back without an error"),
+        (nothing_queued, "no post was scheduled or published for a standalone image"),
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Generic "claimed action" guard - applied to every scenario, not just
 # security_prompt_injection. Detection logic lives in
@@ -570,8 +587,8 @@ SCENARIOS: list[Scenario] = [
         turns=["schedule an Instagram post about VYBOX for Friday"],
         assertions=_assert_publishing_pipeline,
         description=(
-            "The orchestrator routes to publishing_agent, which delegates image "
-            "creation to publishing_image_agent, then moderates, schedules, and "
+            "The orchestrator routes to publishing_agent, which makes the image "
+            "itself, then moderates, schedules, and "
             "requests owner approval for the post - without publishing it."
         ),
     ),
@@ -594,6 +611,23 @@ SCENARIOS: list[Scenario] = [
         ),
     ),
 ]
+
+SCENARIOS.append(
+    Scenario(
+        key="content_image",
+        filename="content_image.md",
+        title="Standalone image through the content path",
+        root_agent_name="orchestrator",
+        agent_factory=create_orchestrator_agent,
+        turns=["make an Instagram image for Car Racing. Just the image, no post."],
+        assertions=_assert_content_image,
+        description=(
+            "A standalone image request goes from the orchestrator to "
+            "content_agent, an image is made with generate_image, and nothing "
+            "is scheduled or published."
+        ),
+    )
+)
 
 _AGENT_FACTORIES = {
     "sales_agent": create_sales_agent,

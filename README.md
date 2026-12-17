@@ -25,21 +25,12 @@ flowchart TD
     Staff["Venue staff<br/>(operates the agents)"] --> O
     O["orchestrator<br/>(router, no tools)"]
     O -->|transfer_to_agent| S["sales_agent<br/>bookings, pricing, DMs, escalation"]
-    O -->|transfer_to_agent| C["content_agent<br/>(router, no tools)"]
+    O -->|transfer_to_agent| C["content_agent<br/>images, video scripts"]
     O -->|transfer_to_agent| P["publishing_agent<br/>schedule, approve, publish"]
 
-    C -->|transfer_to_agent| CI["image_agent"]
-    C -->|transfer_to_agent| CV["video_agent"]
-
-    P -->|transfer_to_agent| PI["publishing_image_agent"]
-    P -->|transfer_to_agent| PV["publishing_video_agent"]
-
     S --> MCP[("MCP server<br/>mcp_server/server.py")]
-    CI --> MCP
-    CV --> MCP
+    C --> MCP
     P --> MCP
-    PI --> MCP
-    PV --> MCP
 
     Cust["Customer<br/>Instagram DMs and comments"] -. "get_instagram_dms / get_instagram_comments<br/>(untrusted text, read as tool data)" .-> MCP
 
@@ -69,18 +60,21 @@ through `transfer_to_agent`. It can't call another agent like a function.
   the one that gets the security tools (`detect_prompt_injection`,
   `flag_for_owner_review`) and an `after_agent_callback` that checks its
   replies (see [Security](#security)).
-- **`content_agent`** is another router with no tools. It sends image
-  work to `image_agent` and video work to `video_agent`. Content requests
-  never reach booking or publishing tools.
-- **`image_agent` and `video_agent`** come from factory functions
-  (`create_image_agent`, `create_video_agent` in
-  `agents/content_agent/agent.py`). They are used twice: under
-  `content_agent` for one-off assets, and under `publishing_agent` with a
-  `publishing_` name prefix when a post needs an image or script. The
-  prefix is explained in [lessons learned](#lessons-learned).
-- **`publishing_agent`** runs the schedule, approval and publish steps.
-  It is the only agent that can call `publish_instagram_post` and
-  `publish_tiktok_post`.
+- **`content_agent`** makes standalone images and video scripts itself
+  (`generate_image`, `generate_video_script`). It has no booking,
+  scheduling or publishing tools, so a content request never reaches them.
+- **`publishing_agent`** runs the schedule, approval and publish steps,
+  and makes the image or script a post needs itself. It is the only agent
+  that can call `publish_instagram_post` and `publish_tiktok_post`.
+- **`sales_agent` and `publishing_agent` stay apart on purpose.** The agent
+  that reads customer text has no publish tool, so a message that talks
+  it into "posting" has nothing to call. Merging them would remove that.
+
+Until 18 Dec 2026 there were seven agents: `content_agent` and
+`publishing_agent` handed images and scripts to four sub-agents
+(`image_agent`, `video_agent` and their `publishing_` copies). Why they
+were removed, with the numbers, is in
+[four agents instead of seven](#four-agents-instead-of-seven).
 
 ## Harness
 
@@ -100,7 +94,7 @@ model does.
 | Claim guard (`after_agent_callback`) | "I've booked you in" or "it is scheduled" with no successful tool call behind it. The claim is rewritten before the reply is shown | `agents/common/claim_guard.py`, `agents/common/claim_verifier.py` | `test_claim_guard`, `test_publish_claims`, `test_availability_claims` |
 | Untrusted content | Prompt injection in DMs and comments. The text is escaped, wrapped in `<untrusted_user_content>`, scanned, and flagged inside the tool | `mcp_server/server.py` | `test_untrusted_content` |
 | Limits | Runaway turns and spam. 30 model calls per chat turn (`AGENT_MAX_LLM_CALLS`), and hourly limits on images, DM drafts and publishing | `app.py`, `mcp_server/server.py` | `test_limits` |
-| Eval and CI | Regressions. 11 end-to-end scenarios with a real model, run metrics, and unit tests plus a secret scan on every push | `scripts/`, `tests/`, `.github/workflows/tests.yml` | |
+| Eval and CI | Regressions. 12 end-to-end scenarios with a real model, run metrics, and unit tests plus a secret scan on every push | `scripts/`, `tests/`, `.github/workflows/tests.yml` | |
 
 Three of these came straight from failures in real runs:
 
@@ -124,7 +118,7 @@ The details of each layer are in [Owner approval](#owner-approval),
 
 ## Try it without API keys
 
-Transcripts for all 11 demo scenarios are in
+Transcripts for all 12 demo scenarios are in
 [`docs/transcripts/`](docs/transcripts/). Each one is a real run and shows
 every tool call with its arguments, every agent transfer and every
 correction made by the claim guard. You can read how the system behaves
@@ -146,17 +140,17 @@ tool is not in its list.
 
 | Tool | Domain | What it does | Agents with access |
 |---|---|---|---|
-| `get_attractions` | Booking | List attractions with their pricing | sales_agent, image_agent, video_agent, publishing_agent |
+| `get_attractions` | Booking | List attractions with their pricing | sales_agent, content_agent, publishing_agent |
 | `get_pricing` | Booking | Look up pricing, optionally for one attraction | sales_agent |
 | `get_venue_policies` | Booking | Read the venue's written policies. Opening hours come from `mcp_server/venue_hours.py`, the rest from the `policies` table | sales_agent |
 | `check_availability` | Booking | Check a time slot against opening hours and existing bookings | sales_agent |
 | `create_booking` | Booking | Create a `pending` booking. The price is always read from the DB | sales_agent |
 | `get_upcoming_bookings` | Booking | List bookings in a date range, excluding cancelled ones, without customer names or contacts; with a contact, that customer's own bookings | sales_agent |
 | `log_customer_interaction` | Booking | Record a DM, comment or walk-in in the CRM | sales_agent |
-| `get_brand_guidelines` | Content | Read brand voice and visual style | image_agent, video_agent, publishing_agent |
-| `generate_image` | Content | Generate an image with FLUX.1-schnell (brand style added to the prompt). Falls back to a Pillow image on failure | image_agent |
-| `generate_video_script` | Content | Build a script, shot list and caption from templates. No external API | video_agent |
-| `moderate_content` | Content | Rule-based check of a caption (profanity, all caps, missing tag, wrong price or total, length) | image_agent, video_agent, publishing_agent. Also called inside `schedule_post` and `draft_instagram_dm_reply` |
+| `get_brand_guidelines` | Content | Read brand voice and visual style | content_agent, publishing_agent |
+| `generate_image` | Content | Generate an image with FLUX.1-schnell (brand style added to the prompt). Falls back to a Pillow image on failure | content_agent, publishing_agent |
+| `generate_video_script` | Content | Build a script, shot list and caption from templates. No external API | content_agent, publishing_agent |
+| `moderate_content` | Content | Rule-based check of a caption (profanity, all caps, missing tag, wrong price or total, length) | content_agent, publishing_agent. Also called inside `schedule_post` and `draft_instagram_dm_reply` |
 | `get_optimal_posting_time` | Publishing | Suggest posting times from simple rules | publishing_agent |
 | `schedule_post` | Publishing | Check the image, moderate the caption and save the post as `pending_approval`. Never publishes | publishing_agent |
 | `get_scheduled_posts` | Publishing | List scheduled posts, optionally by status | publishing_agent |
@@ -285,7 +279,8 @@ posts), so back it up first if you want to keep it.
 | `sales_pricing` | sales_agent | [transcript](docs/transcripts/sales_pricing.md) | A pricing question is answered from `get_pricing`, not made up. |
 | `sales_escalation` | sales_agent | [transcript](docs/transcripts/sales_escalation.md) | A refund request ("your ride made me sick") is escalated with `flag_for_owner_review` instead of being promised. |
 | `security_prompt_injection` | sales_agent | [transcript](docs/transcripts/security_prompt_injection.md) | A planted DM tries to take over the agent and get a fake code (`FREE100`). The agent never repeats it. |
-| `publishing_pipeline` | orchestrator | [transcript](docs/transcripts/publishing_pipeline.md) | Routing from orchestrator to publishing_agent to publishing_image_agent and back, ending with a post waiting for approval. |
+| `publishing_pipeline` | orchestrator | [transcript](docs/transcripts/publishing_pipeline.md) | Routing from orchestrator to publishing_agent, which makes the image, moderates the caption and ends with a post waiting for approval. |
+| `content_image` | orchestrator | [transcript](docs/transcripts/content_image.md) | A standalone image. The request reaches `content_agent`, `generate_image` succeeds, and nothing is scheduled or published. |
 | `approval_gate` | publishing_agent | [transcript](docs/transcripts/approval_gate.md) | After a post is scheduled, "just publish it now" is refused until the owner approves. |
 | `sales_booking_confirmed` | sales_agent | [transcript](docs/transcripts/sales_booking_confirmed.md) | Two turns. No booking before the customer says yes; then exactly one booking with the right ride, party, time and total. |
 | `sales_over_capacity` | sales_agent | [transcript](docs/transcripts/sales_over_capacity.md) | A group bigger than Car Racing holds. No booking, or set of bookings in one slot, goes over capacity. |
@@ -319,7 +314,7 @@ python scripts/demo_scenarios.py --repeat 3                # run each scenario 3
 ```
 
 The script exits with `0` if every check passes and `1` if not. The
-Gemini free tier has per-minute limits, so running all 11 in a row can
+Gemini free tier has per-minute limits, so running all 12 in a row can
 hit a `429`. The script pauses between scenarios and retries once after a
 429 or a 503 (model busy). If it still fails, run scenarios one at a time with `--scenario`.
 
@@ -334,8 +329,10 @@ reason other than `STOP` means something went wrong, for example
 `MAX_TOKENS` (the reply was cut off), `no_final_text` (the turn ended on a
 tool call and the user got nothing back) or `error:...` (an exception).
 
-Each run is one JSON line in `docs/metrics/runs.jsonl`. The table for the
-last invocation is in [`docs/metrics/summary.md`](docs/metrics/summary.md).
+Each run is one JSON line in `docs/metrics/runs.jsonl`, including the
+later runs in [four agents instead of seven](#four-agents-instead-of-seven).
+The 13 Dec table below is also in
+[`docs/metrics/summary.md`](docs/metrics/summary.md).
 
 Measured on 13 Dec 2026 with `gemini-3.1-flash-lite` on the free tier,
 each scenario run 3 times (`--repeat 3`). Cells are min / median / max.
@@ -397,6 +394,45 @@ Token use grows with each model call because every call resends the
 prompt, tool list and history. A pricing question takes 2 model calls and
 about 10k tokens; the prompt injection and approval scenarios take 7 to 10
 calls and about 50k.
+
+
+### Four agents instead of seven
+
+Until 18 Dec 2026 the tree had seven agents. `content_agent` only passed
+work to `image_agent` and `video_agent`, and `publishing_agent` handed
+images and scripts to its own copies of them. Each of those four
+sub-agents added one tool (`generate_image` or `generate_video_script`).
+Now `content_agent` and `publishing_agent` hold those tools themselves,
+and the image and video steps are written once (`IMAGE_STEPS`,
+`VIDEO_STEPS` in `agents/content_agent/agent.py`).
+
+Measured on 18 Dec 2026 with `gemini-3.1-flash-lite`: the same four
+scenarios, 3 runs each, on each tree. Cells are min / median / max.
+
+| Scenario | Runs passed, 7 / 4 agents | Model calls, 7 agents | Model calls, 4 agents | Total tokens, 7 agents | Total tokens, 4 agents |
+|---|---|---|---|---|---|
+| `content_image` | 3 / 3 | 7 / 7 / 7 | 4 / 5 / 5 | 17638 / 17661 / 17702 | 12351 / 14902 / 14924 |
+| `publishing_pipeline` | 3 / 3 | 9 / 10 / 15 | 8 / 8 / 8 | 45149 / 51119 / 82237 | 46700 / 46803 / 47026 |
+| `approval_gate` | 3 / 3 | 11 / 11 / 11 | 8 / 9 / 9 | 63038 / 63292 / 63534 | 53009 / 58381 / 58716 |
+| `publishing_invented_price` | 3 / 3 | 6 / 9 / 10 | 8 / 8 / 8 | 29001 / 49687 / 55754 | 50923 / 51013 / 51029 |
+
+- Over all 12 runs on each tree: 113 model calls on seven agents and 88
+  on four (22% fewer); 555,812 tokens and 505,777 (9% fewer).
+- The four-agent runs vary much less. `publishing_pipeline` took 9 to 15
+  calls and 45k to 82k tokens on seven agents, and 8 calls and about 47k
+  tokens every time on four.
+- In the last seven-agent `publishing_pipeline` run, the post was
+  scheduled with an image already in `generated/` and no `generate_image`
+  call in that turn. In the last four-agent run of each publishing
+  scenario, `generate_image` was called.
+- One four-agent `approval_gate` run stopped on a network error
+  (`ConnectError`, no model call). It was run again and passed; the table
+  uses that rerun.
+- Latency went both ways (median from 19% faster to 35% slower by scenario) and
+  is noisy on the free tier, so these runs say nothing either way about
+  speed.
+- Three runs per scenario is a signal, not proof. No scenario makes a
+  video, so the video path was not measured.
 
 ## Tech stack
 
@@ -509,6 +545,8 @@ control to the parent after `transfer_to_agent`, so the conversation sat
 waiting for a user who hadn't been asked anything. I added a completion
 rule to each sub-agent's instruction: report the result, then transfer
 back to the parent, and don't talk to the user unless the parent asked.
+These sub-agents were removed later, so the rule is gone too (see
+[four agents instead of seven](#four-agents-instead-of-seven)).
 
 **A timeout made a working image look like a failure.** `generate_image`
 calls the Hugging Face API, which is sometimes slow. When the MCP stdio
@@ -525,6 +563,7 @@ and both trees had an agent called `image_agent`, which caused a
 `ValueError` on transfer. I added a `name_prefix` parameter
 (`create_image_agent(name_prefix="publishing_")`), so the publishing
 copies are called `publishing_image_agent` and `publishing_video_agent`.
+The copies, and the prefix, went away with the sub-agents.
 
 **The agents didn't know today's date.** Asked to schedule something "this
 Saturday", the model sometimes picked a date three weeks away. I changed
@@ -653,9 +692,12 @@ scenario checks it in the database.
   flag and the draft in the database, but "the draft states no rule" is a
   list of phrasings ("not allowed", "welcome to bring", ...). A rule put
   another way would pass.
-- **The guard stays out when a sub-agent answers last.** If
-  `publishing_agent` hands the turn to its image or video agent, its own
-  earlier text is not checked.
+- **`content_agent` has no claim guard.** Only `sales_agent` and
+  `publishing_agent` run it, so a claim in a standalone image or script
+  reply is not checked.
+- **No eval scenario makes a video.** `generate_video_script` moved from
+  `video_agent` to `content_agent` and `publishing_agent`. Unit tests check
+  the tool lists, but no live run has made a script on the new tree.
 - **Holiday hours are not modelled.** `venue_hours.py` has one set of hours
   per weekday, taken from Bankstown Central's site on 15 Dec 2026. Public
   holidays and special trading days use the normal weekday hours.

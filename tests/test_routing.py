@@ -66,12 +66,11 @@ def test_after_publishing_replies_the_next_message_goes_to_the_orchestrator(root
     assert nxt == "orchestrator"
 
 
-def test_after_an_image_sub_agent_replies_it_still_goes_to_the_orchestrator(root) -> None:
+def test_after_content_agent_makes_an_image_it_still_goes_to_the_orchestrator(root) -> None:
     nxt = _next_agent(
         root,
         _event("orchestrator", transfer_to="content_agent"),
-        _event("content_agent", transfer_to="image_agent"),
-        _event("image_agent", "Saved generated/vr_slide_promo.png"),
+        _event("content_agent", "Saved generated/vr_slide_promo.png"),
     )
 
     assert nxt == "orchestrator"
