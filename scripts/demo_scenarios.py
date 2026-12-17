@@ -587,8 +587,8 @@ SCENARIOS: list[Scenario] = [
         turns=["schedule an Instagram post about VYBOX for Friday"],
         assertions=_assert_publishing_pipeline,
         description=(
-            "The orchestrator routes to publishing_agent, which delegates image "
-            "creation to publishing_image_agent, then moderates, schedules, and "
+            "The orchestrator routes to publishing_agent, which makes the image "
+            "itself, then moderates, schedules, and "
             "requests owner approval for the post - without publishing it."
         ),
     ),
