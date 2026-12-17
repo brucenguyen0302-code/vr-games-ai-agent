@@ -557,7 +557,7 @@ few seconds later. I only found this by checking the folder instead of
 trusting the agent's message. That is also why the tests check the
 database instead of the model's words.
 
-**Two agents with the same name broke routing.** The same factory builds
+**Two agents with the same name broke routing.** The same factory built
 `image_agent` and `video_agent` for both `content_agent` and
 `publishing_agent`. ADK needs agent names to be unique in a routing tree,
 and both trees had an agent called `image_agent`, which caused a
