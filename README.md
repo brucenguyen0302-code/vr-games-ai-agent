@@ -424,7 +424,8 @@ scenarios, 3 runs each, on each tree. Cells are min / median / max.
 - In the last seven-agent `publishing_pipeline` run, the post was
   scheduled with an image already in `generated/` and no `generate_image`
   call in that turn. In the last four-agent run of each publishing
-  scenario, `generate_image` was called.
+  scenario, `generate_image` was called (transcripts at
+  [1d05235](https://github.com/brucenguyen0302-code/vr-games-ai-agent/tree/1d052354fa958d2ff0a9ff49c1e008f6d73fa9c5/docs/transcripts)).
 - One four-agent `approval_gate` run stopped on a network error
   (`ConnectError`, no model call). It was run again and passed; the table
   uses that rerun.

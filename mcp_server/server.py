@@ -1793,7 +1793,10 @@ def schedule_post(platform: str, caption: str, image_path: str, scheduled_dateti
         return {"error": "image_path must reside within the 'generated/' directory."}
 
     if not img_path.is_file():
-        return {"error": f"Image file not found at {img_path}"}
+        return {"error": f"Image file not found at {image_path}"}
+    # Store the path relative to the project, like generate_image returns it,
+    # so no machine folder reaches the model, the database or a transcript.
+    stored_path = img_path.resolve().relative_to(PROJECT_ROOT.resolve()).as_posix()
 
     # Caption passes moderation checks
     mod_res = moderate_content(caption)
@@ -1812,7 +1815,7 @@ def schedule_post(platform: str, caption: str, image_path: str, scheduled_dateti
                 (platform, caption, image_path, scheduled_datetime, status, created_at)
                 VALUES (?, ?, ?, ?, 'pending_approval', ?)
                 """,
-                (platform, caption, str(img_path), dt.isoformat(), now_str)
+                (platform, caption, stored_path, dt.isoformat(), now_str)
             )
             post_id = cur.lastrowid
             conn.commit()

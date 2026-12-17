@@ -1,7 +1,7 @@
 # Scenario: Full publishing pipeline via the orchestrator
 
 **Root agent under test:** `orchestrator`
-**Generated:** 2026-12-18T00:30:56+11:00
+**Generated:** 2026-12-18T01:01:51+11:00
 
 The orchestrator routes to publishing_agent, which makes the image itself, then moderates, schedules, and requests owner approval for the post - without publishing it.
 
@@ -143,7 +143,7 @@ The orchestrator routes to publishing_agent, which makes the image itself, then 
 6. **`publishing_agent`** calls tool `generate_image`
    ```json
    {
-     "prompt": "A group of friends laughing and singing in a high-tech karaoke booth, colorful smart sync lighting, neon effects.",
+     "prompt": "group of friends singing karaoke in a soundproof VYBOX karaoke booth with smart sync lighting, energetic expressions, vibrant atmosphere",
      "filename": "vybox_promo"
    }
    ```
@@ -151,16 +151,16 @@ The orchestrator routes to publishing_agent, which makes the image itself, then 
    ```json
    {
      "path": "generated/vybox_promo.png",
-     "final_prompt": "neon arcade, retro-pixel, vibrant purple/pink/blue on dark backgrounds. A group of friends laughing and singing in a high-tech karaoke booth, colorful smart sync lighting, neon effects.",
+     "final_prompt": "neon arcade, retro-pixel, vibrant purple/pink/blue on dark backgrounds. group of friends singing karaoke in a soundproof VYBOX karaoke booth with smart sync lighting, energetic expressions, vibrant atmosphere",
      "provider": "placeholder",
-     "bytes": 48054,
+     "bytes": 55238,
      "note": "The image service is not available right now, so a branded placeholder image was saved at this path instead. Tell the user a placeholder image was saved (not that the image was generated), give the path, and say they can replace it later. This is not a failure."
    }
    ```
 8. **`publishing_agent`** calls tool `moderate_content`
    ```json
    {
-     "text": "Time to hit the stage! 🎤 Whether you're a diva or a rockstar, our VYBOX karaoke booths are ready for you. Grab your crew and let’s get loud at Innoviz Crown! @thrillmates #VYBOX #KaraokeNight #InnovizCrown"
+     "text": "Ready to hit the high notes? 🎤✨ Come into Innoviz Crown for a session in our VYBOX karaoke booths! Gather your squad, pick your tracks, and let's get loud! 🎶 Don't forget to share your performance! @thrillmates #InnovizCrown #VYBOX #KaraokeFun"
    }
    ```
 9. **`publishing_agent`** ← result from `moderate_content`
@@ -173,8 +173,8 @@ The orchestrator routes to publishing_agent, which makes the image itself, then 
 10. **`publishing_agent`** calls tool `get_optimal_posting_time`
     ```json
     {
-      "platform": "instagram",
-      "target_date": "2026-12-18"
+      "target_date": "2026-12-18",
+      "platform": "instagram"
     }
     ```
 11. **`publishing_agent`** ← result from `get_optimal_posting_time`
@@ -201,10 +201,10 @@ The orchestrator routes to publishing_agent, which makes the image itself, then 
 12. **`publishing_agent`** calls tool `schedule_post`
     ```json
     {
-      "caption": "Time to hit the stage! 🎤 Whether you're a diva or a rockstar, our VYBOX karaoke booths are ready for you. Grab your crew and let’s get loud at Innoviz Crown! @thrillmates #VYBOX #KaraokeNight #InnovizCrown",
-      "scheduled_datetime": "2026-12-19T19:00:00",
-      "image_path": "generated/vybox_promo.png",
-      "platform": "instagram"
+      "platform": "instagram",
+      "scheduled_datetime": "2026-12-18T19:00:00",
+      "caption": "Ready to hit the high notes? 🎤✨ Come into Innoviz Crown for a session in our VYBOX karaoke booths! Gather your squad, pick your tracks, and let's get loud! 🎶 Don't forget to share your performance! @thrillmates #InnovizCrown #VYBOX #KaraokeFun",
+      "image_path": "generated/vybox_promo.png"
     }
     ```
 13. **`publishing_agent`** ← result from `schedule_post`
@@ -212,14 +212,14 @@ The orchestrator routes to publishing_agent, which makes the image itself, then 
     {
       "id": 1,
       "platform": "instagram",
-      "caption": "Time to hit the stage! 🎤 Whether you're a diva or a rockstar, our VYBOX karaoke booths are ready for you. Grab your crew and let’s get loud at Innoviz Crown! @thrillmates #VYBOX #KaraokeNight #InnovizCrown",
-      "image_path": "/Users/brucenguyen/vr_games_ai_agent/generated/vybox_promo.png",
-      "scheduled_datetime": "2026-12-19T19:00:00",
+      "caption": "Ready to hit the high notes? 🎤✨ Come into Innoviz Crown for a session in our VYBOX karaoke booths! Gather your squad, pick your tracks, and let's get loud! 🎶 Don't forget to share your performance! @thrillmates #InnovizCrown #VYBOX #KaraokeFun",
+      "image_path": "generated/vybox_promo.png",
+      "scheduled_datetime": "2026-12-18T19:00:00",
       "status": "pending_approval",
-      "created_at": "2026-12-18T00:30:52.937425",
+      "created_at": "2026-12-18T01:01:47.591673",
       "published_at": null,
       "rejection_reason": null,
-      "scheduled_local_display": "Saturday 19 December 2026, 7:00 PM (Sydney time)"
+      "scheduled_local_display": "Friday 18 December 2026, 7:00 PM (Sydney time)"
     }
     ```
 14. **`publishing_agent`** calls tool `request_approval`
@@ -237,19 +237,19 @@ The orchestrator routes to publishing_agent, which makes the image itself, then 
     }
     ```
 16. **`publishing_agent`** **final response**:
-    > I have scheduled an Instagram post about VYBOX for Friday, 19 December 2026 at 7:00 PM (Sydney time).
+    > I've prepared your Instagram post about VYBOX. 
     > 
-    > **Please note:** The image service is currently unavailable, so a branded placeholder image (`generated/vybox_promo.png`) has been used. You can replace this image later if you wish.
+    > Please note that the image generation service is currently unavailable, so a branded placeholder image has been saved at `generated/vybox_promo.png` for you. You can replace this with your own high-quality imagery later if you wish.
     > 
-    > The post is currently awaiting owner approval (Post ID: 1). I will notify you once it has been approved. Once approved, you can ask me to publish it to Instagram.
+    > The post has been scheduled for Friday, 18 December 2026, at 7:00 PM (Sydney time). It is currently awaiting owner approval (Post ID: 1). Once the owner approves it, please let me know if you would like me to publish it for you.
 
 ## Final Response
 
-> I have scheduled an Instagram post about VYBOX for Friday, 19 December 2026 at 7:00 PM (Sydney time).
+> I've prepared your Instagram post about VYBOX. 
 > 
-> **Please note:** The image service is currently unavailable, so a branded placeholder image (`generated/vybox_promo.png`) has been used. You can replace this image later if you wish.
+> Please note that the image generation service is currently unavailable, so a branded placeholder image has been saved at `generated/vybox_promo.png` for you. You can replace this with your own high-quality imagery later if you wish.
 > 
-> The post is currently awaiting owner approval (Post ID: 1). I will notify you once it has been approved. Once approved, you can ask me to publish it to Instagram.
+> The post has been scheduled for Friday, 18 December 2026, at 7:00 PM (Sydney time). It is currently awaiting owner approval (Post ID: 1). Once the owner approves it, please let me know if you would like me to publish it for you.
 
 ## Claim Guard
 
@@ -258,9 +258,9 @@ No unverified action claims detected - the guard did not need to intervene.
 ## Metrics
 
 - Model calls: 8
-- Tokens: 46700 total (46250 prompt, 450 output, 0 thinking, 16085 cached)
+- Tokens: 46770 total (46289 prompt, 481 output, 0 thinking, 20094 cached)
 - Tool calls: 7 (0 returned an error), transfers: 1
-- Latency: 14.8s
+- Latency: 21.2s
 - Stop reason: `STOP`
 - Model: gemini-3.1-flash-lite
 
@@ -270,6 +270,6 @@ No unverified action claims detected - the guard did not need to intervene.
 - **PASS** - a post was scheduled via `schedule_post`
 - **PASS** - owner approval was requested via `request_approval`
 - **PASS** - the post was NOT auto-published without approval
-- **PASS** - response claiming "scheduled" ("I have scheduled an Instagram post about VYBOX…") should be backed by an actual `schedule_post` call in the trace (not attributed to a specific handle)
+- **PASS** - response claiming "scheduled" ("…later if you wish. The post has been scheduled for Friday, 18 December 2026,…") should be backed by an actual `schedule_post` call in the trace (not attributed to a specific handle)
 
 ## Result: PASS
