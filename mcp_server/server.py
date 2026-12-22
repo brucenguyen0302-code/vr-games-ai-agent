@@ -269,12 +269,12 @@ def _auto_flag_if_suspicious(
 
 
 # ---------------------------------------------------------------------------
-# Security helpers - in-process rate limiting
+# Security helpers - rate limiting
 # ---------------------------------------------------------------------------
 # Guards expensive/external tools against runaway agent loops (e.g. a
 # misbehaving planning loop that calls generate_image or draft_instagram_dm_reply
-# in a tight retry cycle). Counters are per-process and reset on restart -
-# this is a safety net, not a substitute for provider-side rate limiting.
+# in a tight retry cycle). Calls are counted in SQLite, across processes and
+# restarts. This is a safety net, not a substitute for provider-side limits.
 
 _RATE_LIMITS: dict[str, int] = {
     "generate_image": int(os.environ.get("RATE_LIMIT_GENERATE_IMAGE_PER_HOUR", "20")),
@@ -1344,7 +1344,7 @@ def generate_image(prompt: str, filename: str) -> dict:
     Returns
     -------
     On success:
-        path (str)       - absolute path of the saved PNG
+        path (str)       - path of the saved PNG, relative to the project
         final_prompt (str) - the full prompt sent to the model
         provider (str)   - 'huggingface' or 'placeholder'
         bytes (int)      - file size in bytes
@@ -1554,7 +1554,7 @@ def generate_video_script(
         # --- Hashtags ---
         base_tags = [
             "#InnovizCrown", "#Thrillmates", "#VRExperience", "#VRArcade",
-            "#BrisbaneFun", "#AustraliaFun", "#FamilyFun", "#DateNight",
+            "#SydneyFun", "#AustraliaFun", "#FamilyFun", "#DateNight",
         ]
         if category == "vr_ride":
             base_tags += ["#VRRide", "#ThrillSeekers", "#VRGaming", "#AdventureAwaits"]
