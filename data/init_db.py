@@ -179,7 +179,7 @@ SOCIAL_COMMENTS = [
     # Instagram (4)
     ("instagram", "post_101", "@vr_fan", "This looks insane! Definitely coming this weekend.", "2026-07-19T09:00:00Z"),
     ("instagram", "post_101", "@curious_mom", "Is there an age limit for the slides?", "2026-07-19T10:30:00Z"),
-    ("instagram", "post_102", "@singer_wannabe", "VYBOX is the best karaoke setup in Brisbane hands down.", "2026-07-19T20:15:00Z"),
+    ("instagram", "post_102", "@singer_wannabe", "VYBOX is the best karaoke setup in Sydney hands down.", "2026-07-19T20:15:00Z"),
     ("instagram", "post_102", "@random_guy", "Do you guys serve alcohol?", "2026-07-19T21:00:00Z"),
     
     # TikTok (3)
