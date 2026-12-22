@@ -589,10 +589,8 @@ Full detail: **[{GITHUB_URL}]({GITHUB_URL})**
   `data/venue.db` is not committed to git - every Space restart re-seeds it
   from `data/init_db.py`'s fixture data. Bookings, approvals, and posts made
   in this UI will be lost the next time the Space restarts.
-- **Instagram/TikTok publishing is simulated.** Nothing is actually posted to
-  a real social account from this demo unless the deployer has configured
-  real `IG_USER_ID`/`IG_ACCESS_TOKEN` credentials - TikTok publishing is
-  always simulated.
+- **Instagram/TikTok publishing is simulated.** Nothing is posted to a real
+  social account from this demo.
 """
 
 

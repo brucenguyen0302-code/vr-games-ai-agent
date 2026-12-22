@@ -14,9 +14,8 @@ What it does:
 - generates on-brand images and video scripts
 - schedules social posts, which only go out after the owner approves them
 
-Outbound sends are simulated by default. DM replies and TikTok posts are
-always simulated. Instagram posts are only published for real when
-`IG_USER_ID` and `IG_ACCESS_TOKEN` are set.
+Nothing is sent to a real account. DM replies, TikTok posts and Instagram
+posts are all simulated ([why](#known-limitations)).
 
 ## Architecture
 
@@ -155,7 +154,7 @@ tool is not in its list.
 | `schedule_post` | Publishing | Check the image, moderate the caption and save the post as `pending_approval`. Never publishes | publishing_agent |
 | `get_scheduled_posts` | Publishing | List scheduled posts, optionally by status | publishing_agent |
 | `cancel_scheduled_post` | Publishing | Cancel a post that is `pending_approval` or `approved` | publishing_agent |
-| `publish_instagram_post` | Publishing | Refuses unless the post status is `approved`. Calls the Graph API if credentials are set, otherwise simulates | publishing_agent |
+| `publish_instagram_post` | Publishing | Refuses unless the post status is `approved`. Simulated; with Instagram credentials set it refuses, because posting for real needs a public image URL | publishing_agent |
 | `publish_tiktok_post` | Publishing | Same approval check. Always simulated (no public TikTok posting API) | publishing_agent |
 | `detect_prompt_injection` | Security | Rule-based injection scan | sales_agent. Also runs inside the messaging tools below |
 | `get_instagram_dms` | Messaging | Read DMs. Wraps the text in `<untrusted_user_content>`, adds an `injection_scan` result and auto-flags medium or high severity | sales_agent |
@@ -163,7 +162,7 @@ tool is not in its list.
 | `get_instagram_comments` | Messaging | Read Instagram comments, with the same wrap, scan and flag as DMs | sales_agent |
 | `get_tiktok_comments` | Messaging | Read TikTok comments, with the same wrap, scan and flag as DMs | sales_agent |
 | `flag_for_owner_review` | Approval | Escalate to the owner (refunds, injuries, legal, anything unclear) | sales_agent |
-| `request_approval` | Approval | Create a `pending` approval for a post. The agent can ask for approval but can't give it | publishing_agent |
+| `request_approval` | Approval | Create a `pending` approval for a post, or return the one already open. The agent can ask for approval but can't give it | publishing_agent |
 | `get_approval_status` | Approval | Read the owner's decision and copy it onto the post | publishing_agent |
 
 ## Owner approval
@@ -468,8 +467,7 @@ pip install -r requirements.txt   # versions are pinned
 #   HF_TOKEN=...                  # optional, real images (otherwise a Pillow placeholder)
 #   AGENT_MODEL=...               # optional, default gemini-3.1-flash-lite
 #   GOOGLE_GENAI_USE_VERTEXAI=... # optional
-#   IG_USER_ID=...                # optional, turns on real Instagram publishing
-#   IG_ACCESS_TOKEN=...           # optional, needed with IG_USER_ID
+#   IG_USER_ID=... IG_ACCESS_TOKEN=...  # leave unset: real publishing is not available
 #   APP_USERNAME=... APP_PASSWORD=...  # optional locally, required on a Space
 #   AGENT_MAX_LLM_CALLS=...       # optional, model calls per chat turn (default 30)
 
@@ -527,8 +525,8 @@ project. To deploy:
      Inference credits. Without it, or without credits, a placeholder
      image is used. In Dec 2026 the free account this was built with had
      no credits, so the demo shows placeholders.
-4. Do **not** set `IG_USER_ID` / `IG_ACCESS_TOKEN`. Without them nothing
-   is posted or sent to Instagram.
+4. Do **not** set `IG_USER_ID` / `IG_ACCESS_TOKEN`. With them set,
+   `publish_instagram_post` refuses instead of simulating.
 
 Each chat turn may make at most 30 model calls (`AGENT_MAX_LLM_CALLS`).
 The most any recorded eval run used is 17 (`publishing_pipeline` in
@@ -652,11 +650,13 @@ scenario checks it in the database.
 
 ## Known limitations
 
-- **Instagram publishing is simulated unless `IG_USER_ID` and
-  `IG_ACCESS_TOKEN` are set.** Without them, `publish_instagram_post` marks
-  the post as published locally and doesn't call the Graph API. Sending a
-  DM draft is always simulated: `_send_dm_real` is still a stub, so only
-  post publishing has a real API path.
+- **Instagram is simulated.** `publish_instagram_post` marks the post as
+  published locally and doesn't call the Graph API. Instagram fetches the
+  image from a public URL, and the images here are local files. Until 22 Dec
+  2026 the tool did call the API when `IG_USER_ID` and `IG_ACCESS_TOKEN` were
+  set, but with a hard-coded example.com image instead of the post's own. Now
+  it refuses with a clear error and the post stays approved. Sending a DM
+  draft is simulated too: `_send_dm_real` is still a stub.
 - **TikTok is fully mocked.** There is no public posting API for
   third-party apps, so `publish_tiktok_post` always simulates.
 - **The video agent writes scripts, not videos.** `generate_video_script`
