@@ -533,14 +533,15 @@ def _slot_duration(attraction: dict, duration_minutes: int | None) -> int:
 
 
 def _nearest_free_slots(attraction, existing, start_dt, slot_mins: int, limit: int = 3) -> list[str]:
-    """Up to `limit` free same-day start times, the ones nearest the requested
-    time, listed in time order ("HH:MM")."""
+    """Up to `limit` free same-day start times still to come, the ones nearest
+    the requested time, listed in time order ("HH:MM")."""
     from datetime import datetime, timedelta
 
     free: list[datetime] = []
     hours = venue_hours.hours_on(start_dt.date())
     if hours is None:
         return []
+    now = _venue_now()
     candidate, closes = hours
     while candidate < closes:
         cand_end = candidate + timedelta(minutes=slot_mins)
@@ -555,7 +556,7 @@ def _nearest_free_slots(attraction, existing, start_dt, slot_mins: int, limit: i
             if chk_start < cand_end and chk_end > candidate:
                 taken = True
                 break
-        if not taken and candidate != start_dt:
+        if not taken and candidate != start_dt and candidate > now:
             free.append(candidate)
         candidate += timedelta(minutes=slot_mins)
     nearest = sorted(free, key=lambda c: (abs(c - start_dt), c))[:limit]
@@ -577,6 +578,13 @@ def _check_availability_inner(
 
     slot_mins = _slot_duration(attraction, duration_minutes)
     end_dt    = start_dt + timedelta(minutes=slot_mins)
+
+    now = _venue_now()
+    if start_dt <= now:
+        return {
+            "available": False,
+            "reason": f"{_display_local(start_dt)} has already passed. It is now {_display_local(now)}.",
+        }
 
     # Opening day and hours (mcp_server/venue_hours.py)
     hours = venue_hours.hours_on(start_dt.date())
@@ -738,10 +746,11 @@ def check_availability(
 
     Checks performed (in order):
         1. Attraction name resolves to a known attraction.
-        2. The venue is open that day (opening hours: get_venue_policies).
-        3. Start time is at or after opening and before closing that day.
-        4. The session ends by closing time that day.
-        5. No overlapping non-cancelled booking on that attraction.
+        2. The start time has not passed yet.
+        3. The venue is open that day (opening hours: get_venue_policies).
+        4. Start time is at or after opening and before closing that day.
+        5. The session ends by closing time that day.
+        6. No overlapping non-cancelled booking on that attraction.
     """
     try:
         conn = _get_connection()
