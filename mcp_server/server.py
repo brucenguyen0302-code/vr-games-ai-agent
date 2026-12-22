@@ -1921,57 +1921,14 @@ def cancel_scheduled_post(post_id: int, reason: str) -> dict:
         return {"error": str(e)}
 
 
-def _publish_ig_real(post_id: int, row: dict) -> dict:
-    """
-    Real Instagram Graph API publish flow.
-    """
-    import urllib.request
-    import json
-    import urllib.parse
-    ig_user = os.environ.get("IG_USER_ID")
-    ig_token = os.environ.get("IG_ACCESS_TOKEN")
-    
-    # 1. Create Media Container
-    url = f"https://graph.facebook.com/v19.0/{ig_user}/media"
-    data = urllib.parse.urlencode({
-        "image_url": "https://example.com/mock-image.png", # Usually requires a public URL
-        "caption": row["caption"],
-        "access_token": ig_token
-    }).encode("utf-8")
-    
-    try:
-        req = urllib.request.Request(url, data=data, method="POST")
-        with urllib.request.urlopen(req) as response:
-            res_body = json.loads(response.read().decode("utf-8"))
-            container_id = res_body.get("id")
-            
-        # 2. Publish Container
-        pub_url = f"https://graph.facebook.com/v19.0/{ig_user}/media_publish"
-        pub_data = urllib.parse.urlencode({
-            "creation_id": container_id,
-            "access_token": ig_token
-        }).encode("utf-8")
-        req_pub = urllib.request.Request(pub_url, data=pub_data, method="POST")
-        with urllib.request.urlopen(req_pub) as pub_resp:
-            pub_res_body = json.loads(pub_resp.read().decode("utf-8"))
-            
-        from datetime import datetime, timezone, timedelta
-        now = _venue_now()
-        
-        conn = _get_connection()
-        try:
-            cur = conn.cursor()
-            cur.execute(
-                "UPDATE scheduled_posts SET status = 'published', published_at = ? WHERE id = ?",
-                (now.isoformat(), post_id)
-            )
-            conn.commit()
-        finally:
-            conn.close()
-            
-        return {"simulated": False, "ig_response": pub_res_body, "status": "published"}
-    except Exception as e:
-        return {"error": f"IG API Error: {str(e)}"}
+# Instagram fetches a post's image from a public URL, and the images here are
+# local files, so a real post cannot be sent yet. Refusing is better than
+# posting something other than what the owner approved.
+_NO_REAL_IG_PUBLISH = (
+    "Not published: real Instagram publishing is not available. Instagram needs the image at "
+    "a public URL and this project does not host its images anywhere public. The post is still "
+    "approved. Tell the user it was not posted and that the owner can post it by hand."
+)
 
 
 @mcp.tool()
@@ -1980,12 +1937,13 @@ def publish_instagram_post(post_id: int) -> dict:
     THE GATE: Publish an Instagram post to the account.
     
     Refuses to publish unless the post's status is exactly 'approved'.
-    If IG_USER_ID and IG_ACCESS_TOKEN are configured, calls the Graph API.
-    Otherwise, runs in simulation mode and marks the post as published.
+    Runs in simulation mode and marks the post as published. If IG_USER_ID and
+    IG_ACCESS_TOKEN are configured it returns an error instead: publishing for
+    real needs a public image URL, which this project does not have.
     
     Returns
     -------
-    dict describing whether it was simulated or real, with any API notes.
+    dict with the simulation result, or {"error": str}.
     """
     from datetime import datetime, timezone, timedelta
 
@@ -2012,10 +1970,8 @@ def publish_instagram_post(post_id: int) -> dict:
                     )
                 }
             
-            ig_user = os.environ.get("IG_USER_ID")
-            ig_token = os.environ.get("IG_ACCESS_TOKEN")
-            if ig_user and ig_token:
-                return _publish_ig_real(post_id, dict(row))
+            if os.environ.get("IG_USER_ID") and os.environ.get("IG_ACCESS_TOKEN"):
+                return {"error": _NO_REAL_IG_PUBLISH}
             
             # Simulation mode
             now = _venue_now()
@@ -2574,6 +2530,8 @@ def request_approval(post_id: int) -> dict:
     
     This creates an approvals row (pending) for a scheduled post that is currently
     in 'pending_approval' status. This notifies the owner to review the post.
+    If a request for the post is already open, that one is returned with
+    already_requested True, so the owner sees each post once.
     
     CRITICAL: The agent must NOT approve its own content. The agent can only request
     approval. The owner will review and decide.
@@ -2592,13 +2550,28 @@ def request_approval(post_id: int) -> dict:
         conn = _get_connection()
         try:
             cur = conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")  # the check and the insert are one step
             cur.execute("SELECT status FROM scheduled_posts WHERE id = ?", (post_id,))
             row = cur.fetchone()
             if not row:
                 return {"error": f"Post ID {post_id} not found."}
             if row["status"] != "pending_approval":
                 return {"error": f"Post status must be 'pending_approval', got '{row['status']}'."}
-                
+
+            cur.execute(
+                "SELECT id FROM approvals WHERE item_type = 'post' AND item_id = ? AND status = 'pending' "
+                "ORDER BY id LIMIT 1",
+                (post_id,),
+            )
+            waiting = cur.fetchone()
+            if waiting:
+                return {
+                    "status": "approval_requested",
+                    "approval_id": waiting["id"],
+                    "post_id": post_id,
+                    "already_requested": True,
+                }
+
             now = _venue_now()
             cur.execute(
                 "INSERT INTO approvals (item_type, item_id, status, requested_at) VALUES ('post', ?, 'pending', ?)",
