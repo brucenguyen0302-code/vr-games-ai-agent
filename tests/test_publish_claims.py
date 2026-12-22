@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 
 import owner_console
@@ -22,6 +24,11 @@ from agents.common.claim_verifier import find_claims, rewrite_response, unverifi
 from mcp_server import server
 
 READ_STATUS = [("get_approval_status", {"approval_id": 1})]
+
+
+def _in_two_days() -> str:
+    """Always in the future: a fixed date breaks the test once it passes."""
+    return (server._venue_now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def _rewrite(text: str, tools: list) -> str:
@@ -101,7 +108,7 @@ def test_publishing_on_request_is_not_a_promise() -> None:
 def approved_post(venue_db) -> tuple[int, int]:
     post = server.schedule_post(
         platform="instagram", image_path="test.png",
-        caption="VYBOX Friday! @thrillmates", scheduled_datetime="2026-12-18T19:00:00",
+        caption="VYBOX Friday! @thrillmates", scheduled_datetime=_in_two_days(),
     )
     approval = server.request_approval(post["id"])
     owner_console.decide_approval(approval["approval_id"], "approved", "")  # the owner approves
@@ -124,7 +131,7 @@ def test_scheduled_posts_say_it_too_when_one_is_approved(approved_post) -> None:
 def test_no_publishing_note_while_nothing_is_approved(venue_db) -> None:
     post = server.schedule_post(
         platform="instagram", image_path="test.png",
-        caption="VYBOX Friday! @thrillmates", scheduled_datetime="2026-12-18T19:00:00",
+        caption="VYBOX Friday! @thrillmates", scheduled_datetime=_in_two_days(),
     )
     approval = server.request_approval(post["id"])
 

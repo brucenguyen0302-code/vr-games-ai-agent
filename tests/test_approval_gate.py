@@ -4,6 +4,7 @@ cancelled whichever owner tool is used to decide.
 """
 
 from contextlib import closing
+from datetime import timedelta
 from typing import Callable
 
 import pytest
@@ -14,12 +15,17 @@ from mcp_server import server
 CAPTION = "Race night at Innoviz Crown! @thrillmates"
 
 
+def _in_two_days() -> str:
+    """Always in the future: a fixed date breaks the test once it passes."""
+    return (server._venue_now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S")
+
+
 def _schedule_and_request() -> tuple[int, int]:
     post = server.schedule_post(
         platform="instagram",
         image_path="test.png",
         caption=CAPTION,
-        scheduled_datetime="2026-12-20T19:00:00",
+        scheduled_datetime=_in_two_days(),
     )
     assert "error" not in post, post
     approval = server.request_approval(post["id"])
